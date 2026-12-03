@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Dependency versions are pinned across the family suite; bumps are
+         suite-wide decisions, not per-app ones. -->
+    <issue id="GradleDependency" severity="ignore" />
+</lint>
