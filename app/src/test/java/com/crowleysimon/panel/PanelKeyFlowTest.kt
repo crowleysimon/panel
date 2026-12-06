@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.panel.notifications.NotificationItem
@@ -548,6 +549,25 @@ class PanelKeyFlowTest {
         repeat(2) { composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN) }
         composeRule.onNodeWithTag("row_${RowIds.JUMP_WIFI}").assertIsSelected()
         composeRule.onAllNodesWithText("←→").assertCountEquals(0)
+    }
+
+    @Test
+    fun theSettingsChangeHintCyclesTheFocusedChoiceRow() {
+        openSettings()
+
+        composeRule.onNodeWithText("←→").performClick()
+
+        awaitTheme(ThemeMode.LIGHT)
+    }
+
+    @Test
+    fun theQuickSettingsChangeHintAdvancesTheFocusedRow() {
+        leaveSetup()
+        openQuickSettings()
+
+        composeRule.onNodeWithText("50%").assertIsDisplayed()
+        composeRule.onNodeWithText("←→").performClick()
+        composeRule.onNodeWithText("60%").assertIsDisplayed()
     }
 
     // --- helpers ---------------------------------------------------------------------------------

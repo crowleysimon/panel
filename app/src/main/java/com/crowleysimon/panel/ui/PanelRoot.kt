@@ -37,6 +37,10 @@ import com.crowleysimon.panel.settings.RowAction
 import com.crowleysimon.panel.settings.SettingsSection
 import com.crowleysimon.panel.settings.SliderRow
 import com.crowleysimon.panel.settings.ToggleRow
+import com.crowleysimon.panel.panel.KeyOutcome
+import com.crowleysimon.panel.panel.PageAction
+import com.crowleysimon.panel.panel.PanelKey
+import com.crowleysimon.panel.panel.settingsKeyHandler
 import com.crowleysimon.panel.setup.SetupOutcome
 import com.crowleysimon.panel.state.PanelPage
 import com.crowleysimon.panel.state.PanelUiState
@@ -304,7 +308,15 @@ private fun PanelBranch(
                 sections.flatMap { it.rows }
                     .getOrNull(settingsIndex)
                     ?.takeIf { row -> row is SliderRow || row is ToggleRow || row is ChoiceRow }
-                    ?.let { Hint("←→", stringResource(R.string.hint_change)) },
+                    ?.let {
+                        Hint("←→", stringResource(R.string.hint_change)) {
+                            val rows = sections.flatMap { it.rows }
+                            val outcome = settingsKeyHandler(rows, settingsIndex, PanelKey.RIGHT)
+                            if (outcome is KeyOutcome.Act && outcome.action is PageAction.Row) {
+                                onRowAction(outcome.action.action)
+                            }
+                        }
+                    },
             )
         }
         HintBar(hints = pageHints + globalHints)

@@ -134,7 +134,14 @@ fun SettingsScreen(
             // rows that actually cycle on Left/Right.
             rows.getOrNull(selectedIndex)
                 ?.takeIf { row -> row is ChoiceRow }
-                ?.let { Hint("←→", stringResource(R.string.hint_change)) },
+                ?.let {
+                    Hint("←→", stringResource(R.string.hint_change)) {
+                        val outcome = settingsKeyHandler(rows, selectedIndex, PanelKey.RIGHT)
+                        if (outcome is KeyOutcome.Act && outcome.action is PageAction.Row) {
+                            apply(outcome.action.action)
+                        }
+                    }
+                },
         )
         HintBar(
             hints = pageHints + listOf(

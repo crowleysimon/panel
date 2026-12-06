@@ -21,6 +21,7 @@ import com.crowleysimon.panel.settings.ChoiceRow
 import com.crowleysimon.panel.settings.JumpRow
 import com.crowleysimon.panel.settings.RowIds
 import com.crowleysimon.panel.settings.SettingsSection
+import com.crowleysimon.panel.settings.RowAction
 import com.crowleysimon.panel.settings.SliderRow
 import com.crowleysimon.panel.settings.ToggleRow
 import com.crowleysimon.panel.state.PanelPage
@@ -81,6 +82,7 @@ class PanelRootTest {
         sections: List<SettingsSection> = emptyList(),
         notifications: List<NotificationItem> = listOf(item),
         accessGranted: Boolean = true,
+        onRowAction: (RowAction) -> Unit = {},
     ): Recorder {
         val controller = AppController(navigator) { recorder.flips++ }
         composeRule.setContent {
@@ -97,7 +99,7 @@ class PanelRootTest {
                     onOpenNotification = { recorder.opened += it.key },
                     onDismissRequest = { recorder.dismissed += it.key },
                     onUndoRequest = { recorder.undone += it.key },
-                    onRowAction = {},
+                    onRowAction = onRowAction,
                     onSetupOutcome = {},
                     onJump = {},
                     onRequestNotificationAccess = { recorder.accessRequests++ },
@@ -157,6 +159,29 @@ class PanelRootTest {
         composeRule.onNodeWithText("Change").assertDoesNotExist()
         composeRule.onNodeWithText("Call").assertIsDisplayed()
         composeRule.onNodeWithText("#").assertIsDisplayed()
+    }
+
+    @Test
+    fun quickSettingsChangeHintPerformsTheSharedRightAction() {
+        val actions = mutableListOf<RowAction>()
+        val sections = listOf(
+            SettingsSection(
+                title = R.string.section_display,
+                rows = listOf(
+                    SliderRow(RowIds.BRIGHTNESS, R.string.row_brightness, 50, 100),
+                ),
+            ),
+        )
+        root(
+            panel = PanelUiState(page = PanelPage.QUICK_SETTINGS, visible = true),
+            sections = sections,
+            onRowAction = { actions += it },
+        )
+        composeRule.awaitListFocus("row_${RowIds.BRIGHTNESS}")
+
+        composeRule.onNodeWithText("←→").performClick()
+
+        assertEquals(listOf(RowAction.Adjust(RowIds.BRIGHTNESS, 1)), actions)
     }
 
     @Test
