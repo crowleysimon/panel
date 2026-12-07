@@ -235,6 +235,7 @@ class QuickSettingsPlatformFlowTest {
 
     @Test
     fun profileCyclesTheRealRingerMode() {
+        shadowOf(notificationManager()).setNotificationPolicyAccessGranted(true)
         assertEquals(AudioManager.RINGER_MODE_NORMAL, androidAudio().ringerMode)
         openQuickSettingsAt(RowIds.PROFILE)
 

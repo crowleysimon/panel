@@ -163,6 +163,26 @@ class SettingsControllerTest {
     }
 
     @Test
+    fun `profile cycling into silent without dnd grant requests grant instead of crashing`() {
+        dnd.access = false
+        val effect = controller.perform(RowAction.Cycle(RowIds.PROFILE, -1))
+        assertEquals(SettingsEffect.OpenDndGrant, effect)
+        assertEquals(RingerMode.RING, audio.mode)
+    }
+
+    @Test
+    fun `profile cycling fails soft when setRingerMode throws SecurityException`() {
+        val throwingAudio = object : AudioOps by audio {
+            override fun setRingerMode(mode: RingerMode) {
+                throw SecurityException("Not allowed to change Do Not Disturb state")
+            }
+        }
+        val guarded = SettingsController(throwingAudio, system, torch, dnd, jumps)
+        val effect = guarded.perform(RowAction.Cycle(RowIds.PROFILE, -1))
+        assertEquals(SettingsEffect.ShowToast(R.string.toast_write_failed), effect)
+    }
+
+    @Test
     fun `dnd without grant requests grant and stays off`() {
         dnd.access = false
         val effect = controller.perform(RowAction.Toggle(RowIds.DND))

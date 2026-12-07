@@ -111,9 +111,15 @@ class SettingsController @Inject constructor(
             val stream = streamFor(id)
             val current = audio.volume(stream)
             val target = (current + delta).coerceIn(0, audio.maxVolume(stream))
-            if (target != current) audio.setVolume(stream, target)
-            refresh()
-            SettingsEffect.None
+            if (target == current) {
+                refresh()
+                SettingsEffect.None
+            } else {
+                writeSetting {
+                    audio.setVolume(stream, target)
+                    true
+                }
+            }
         }
 
         else -> SettingsEffect.None
@@ -122,10 +128,15 @@ class SettingsController @Inject constructor(
     private fun cycle(id: String, delta: Int): SettingsEffect {
         if (id != RowIds.PROFILE) return SettingsEffect.None
         val modes = RingerMode.entries
-        val next = (modes.indexOf(audio.ringerMode()) + delta).mod(modes.size)
-        audio.setRingerMode(modes[next])
-        refresh()
-        return SettingsEffect.None
+        val current = audio.ringerMode()
+        val next = modes[(modes.indexOf(current) + delta).mod(modes.size)]
+        if ((next == RingerMode.SILENT || current == RingerMode.SILENT) && !dnd.granted()) {
+            return SettingsEffect.OpenDndGrant
+        }
+        return writeSetting {
+            audio.setRingerMode(next)
+            true
+        }
     }
 
     private fun activate(id: String): SettingsEffect = when (id) {
