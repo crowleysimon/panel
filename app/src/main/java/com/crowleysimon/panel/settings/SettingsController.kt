@@ -84,7 +84,7 @@ class SettingsController @Inject constructor(
     private fun writeSetting(block: () -> Boolean): SettingsEffect {
         val ok = try {
             block()
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
         }
         refresh()
