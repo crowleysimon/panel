@@ -99,6 +99,23 @@ class PanelActivityFlowTest {
     }
 
     @Test
+    fun fullNavigationRoundTripSetupToNotificationsToQuickSettingsToSettingsAndBack() {
+        // Close launcher-opened Setup -> Notifications.
+        composeRule.runOnUiThread { composeRule.activity.dispatchKey(KeyEvent.KEYCODE_BACK) }
+        composeRule.onAllNodesWithText("Notifications").onFirst().assertIsDisplayed()
+
+        // Call flips Notifications -> Quick settings.
+        composeRule.runOnUiThread { composeRule.activity.dispatchKey(KeyEvent.KEYCODE_CALL) }
+        composeRule.onAllNodesWithText("Quick settings").onFirst().assertIsDisplayed()
+
+        // Pound opens Settings, Back returns to Quick settings.
+        composeRule.runOnUiThread { composeRule.activity.dispatchKey(KeyEvent.KEYCODE_POUND) }
+        composeRule.onAllNodesWithText("1 Theme").onFirst().assertIsDisplayed()
+        composeRule.runOnUiThread { composeRule.activity.dispatchKey(KeyEvent.KEYCODE_BACK) }
+        composeRule.onAllNodesWithText("Quick settings").onFirst().assertIsDisplayed()
+    }
+
+    @Test
     fun learningGateSuppressesGlobalKeys() {
         KeyLearningState.startLearning()
         composeRule.runOnUiThread { composeRule.activity.dispatchKey(KeyEvent.KEYCODE_CALL) }
