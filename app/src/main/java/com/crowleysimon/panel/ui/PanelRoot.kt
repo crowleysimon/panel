@@ -17,10 +17,13 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -225,6 +228,21 @@ private fun PanelBranch(
     val focusedNotificationPending =
         focusedNotification?.let { it.key in pendingKeys } == true
 
+    val overrideOwner = remember { Any() }
+    SideEffect {
+        controller.setKeyOverride(overrideOwner) { key ->
+            if (key == HardwareKey.Star && panel.page == PanelPage.NOTIFICATIONS && focusedNowPlaying) {
+                onOpenPlayer()
+                true
+            } else {
+                false
+            }
+        }
+    }
+    DisposableEffect(overrideOwner) {
+        onDispose { controller.clearKeyOverride(overrideOwner) }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenHeader(
             title = stringResource(
@@ -281,6 +299,7 @@ private fun PanelBranch(
                     ) { onTogglePlayPause() },
                     Hint("←", stringResource(R.string.now_playing_skip_back)) { onSkipBack() },
                     Hint("→", stringResource(R.string.now_playing_skip_forward)) { onSkipForward() },
+                    Hint("*", stringResource(R.string.hint_open)) { onOpenPlayer() },
                 )
             } else {
                 listOfNotNull(
