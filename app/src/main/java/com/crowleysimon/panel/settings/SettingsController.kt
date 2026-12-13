@@ -9,10 +9,10 @@ import javax.inject.Singleton
 
 /** Maps slider percentages onto the 1..255 brightness range with a floor of 1. */
 fun brightnessToSetting(percent: Int): Int =
-    1 + (254 * percent.coerceIn(0, 100)) / 100
+    1 + ((254 * percent.coerceIn(0, 100) + 50) / 100)
 
 fun settingToBrightnessPercent(setting: Int): Int =
-    ((setting - 1).coerceIn(0, 254) * 100) / 254
+    (((setting - 1).coerceIn(0, 254) * 100) + 127) / 254
 
 @Singleton
 class SettingsController @Inject constructor(

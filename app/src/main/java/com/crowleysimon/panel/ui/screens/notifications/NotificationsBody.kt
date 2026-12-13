@@ -118,15 +118,17 @@ fun NotificationsBody(
     }
 
     fun routeConfirm(item: NotificationItem) {
+        val index = items.indexOfFirst { it.key == item.key }
+        val current = items.getOrNull(index) ?: return
         val outcome = notificationsKeyHandler(
-            index = items.indexOf(item),
+            index = index,
             count = items.size,
             key = PanelKey.CENTER,
-            pending = item.key in pendingKeys,
+            pending = current.key in pendingKeys,
         )
         when ((outcome as? KeyOutcome.Act)?.action) {
-            is PageAction.OpenNotification -> onOpen(item)
-            is PageAction.UndoNotification -> onUndo(item)
+            is PageAction.OpenNotification -> onOpen(current)
+            is PageAction.UndoNotification -> onUndo(current)
             else -> Unit
         }
     }
@@ -155,10 +157,11 @@ fun NotificationsBody(
                         true
                     }
                     is NotificationListEntry.Notification -> {
-                        val item = entry.item
+                        val index = items.indexOfFirst { it.key == entry.item.key }
+                        val item = items.getOrNull(index) ?: return@DpadList true
                         if (direction < 0) {
                             val outcome = notificationsKeyHandler(
-                                index = items.indexOf(item),
+                                index = index,
                                 count = items.size,
                                 key = PanelKey.LEFT,
                                 pending = item.key in pendingKeys,

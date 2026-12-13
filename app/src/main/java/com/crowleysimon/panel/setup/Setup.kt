@@ -51,16 +51,24 @@ fun keyLabelRes(keyCode: Int): Int = when (keyCode) {
 }
 
 /** Rows 0..3 are grants, row 4 is the button-learning row (spec §7). */
-fun setupActivate(state: SetupUiState, row: Int): SetupOutcome = when (row) {
-    0 -> SetupOutcome.OpenGrant(GrantTarget.NOTIFICATION_LISTENER)
-    1 -> SetupOutcome.OpenGrant(GrantTarget.DND)
-    2 -> SetupOutcome.OpenGrant(GrantTarget.WRITE_SETTINGS)
-    3 -> SetupOutcome.OpenGrant(GrantTarget.ACCESSIBILITY)
-    4 -> when {
-        !state.grants.accessibilityEnabled -> SetupOutcome.OpenGrant(GrantTarget.ACCESSIBILITY)
-        !state.learningActive -> SetupOutcome.StartLearning
-        state.learnedKey != null -> SetupOutcome.SaveLearning(state.learnedKey)
-        else -> SetupOutcome.StopLearning
+fun setupActivate(state: SetupUiState, row: Int): SetupOutcome {
+    if (state.learningActive) {
+        return if (state.learnedKey != null) {
+            SetupOutcome.SaveLearning(state.learnedKey)
+        } else {
+            SetupOutcome.StopLearning
+        }
     }
-    else -> SetupOutcome.None
+    return when (row) {
+        0 -> SetupOutcome.OpenGrant(GrantTarget.NOTIFICATION_LISTENER)
+        1 -> SetupOutcome.OpenGrant(GrantTarget.DND)
+        2 -> SetupOutcome.OpenGrant(GrantTarget.WRITE_SETTINGS)
+        3 -> SetupOutcome.OpenGrant(GrantTarget.ACCESSIBILITY)
+        4 -> if (!state.grants.accessibilityEnabled) {
+            SetupOutcome.OpenGrant(GrantTarget.ACCESSIBILITY)
+        } else {
+            SetupOutcome.StartLearning
+        }
+        else -> SetupOutcome.None
+    }
 }
