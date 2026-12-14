@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import android.os.Looper
 import android.provider.Settings
 import android.view.KeyEvent
 import androidx.compose.ui.test.assertCountEquals
@@ -23,6 +24,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.panel.notifications.NotificationItem
 import com.crowleysimon.panel.notifications.NotificationRepository
+import com.crowleysimon.panel.panel.OPEN_CHECK_DELAY_MS
 import com.crowleysimon.panel.panel.PanelActivity
 import com.crowleysimon.panel.settings.DndOps
 import com.crowleysimon.panel.settings.HintBarStyle
@@ -44,6 +46,7 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import java.text.SimpleDateFormat
 import java.time.Clock
+import java.time.Duration
 import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
@@ -239,10 +242,62 @@ class PanelKeyFlowTest {
             parsed.pendingIntentBackgroundActivityStartMode,
         )
 
+        // PendingIntent.send() is asynchronous IPC, so no error toast may fire
+        // synchronously while AMS has not yet paused the panel.
+        assertNull(
+            "must not toast immediately after PendingIntent.send",
+            ShadowToast.getTextOfLatestToast(),
+        )
+
         // Robolectric records the start without moving the panel, which is the
-        // still-resumed case a refused launch leaves behind. It must not be a
-        // silent no-op.
+        // still-resumed case a refused launch leaves behind. Once the grace
+        // window elapses with the panel still resumed, it must not be a silent no-op.
+        composeRule.runOnUiThread {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(OPEN_CHECK_DELAY_MS + 100))
+        }
+        composeRule.waitForIdle()
         assertEquals(string(R.string.msg_cannot_open), ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test
+    fun openingANotificationDoesNotToastWhenThePanelPauses() {
+        leaveSetup()
+        grantListenerAccess()
+        seed(item("a", ALPHA, contentIntent = intentFor(ALPHA)))
+        composeRule.awaitListFocus("notif_a")
+
+        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+
+        assertNotNull(
+            "the content intent must start its activity",
+            shadowOf(composeRule.activity).peekNextStartedActivityForResult(),
+        )
+        assertNull(
+            "must not toast immediately after PendingIntent.send",
+            ShadowToast.getTextOfLatestToast(),
+        )
+
+        // AMS pauses the panel as the target activity launches, cancelling the
+        // deferred still-resumed check before its grace period expires.
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        composeRule.runOnUiThread {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(OPEN_CHECK_DELAY_MS + 100))
+        }
+        assertNull(
+            "pausing within the grace window must suppress the error toast",
+            ShadowToast.getTextOfLatestToast(),
+        )
+
+        // Returning to the panel later must not fire a stale check either.
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        composeRule.runOnUiThread {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(OPEN_CHECK_DELAY_MS + 100))
+        }
+        composeRule.waitForIdle()
+        assertNull(
+            "resuming later must not trigger a cancelled open check",
+            ShadowToast.getTextOfLatestToast(),
+        )
     }
 
     @Test

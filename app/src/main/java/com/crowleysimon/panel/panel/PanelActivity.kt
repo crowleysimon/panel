@@ -75,6 +75,8 @@ import com.crowleysimon.panel.ui.screens.setup.SetupViewModel
 import com.crowleysimon.panel.ui.theme.SettingsTheme
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
@@ -109,6 +111,8 @@ class PanelActivity : AppCompatActivity() {
      * value (or the null placeholder) cannot repeat or precede the real write.
      */
     private var appliedNightMode: Int? = null
+
+    private var pendingOpenCheck: Job? = null
 
     private val systemReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -261,6 +265,12 @@ class PanelActivity : AppCompatActivity() {
         nowPlayingController.refresh()
     }
 
+    override fun onPause() {
+        pendingOpenCheck?.cancel()
+        pendingOpenCheck = null
+        super.onPause()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         navigator.saveTo(outState)
@@ -351,6 +361,8 @@ class PanelActivity : AppCompatActivity() {
     }
 
     private fun openNotification(key: String) {
+        pendingOpenCheck?.cancel()
+        pendingOpenCheck = null
         val pendingIntent = repository.itemForKey(key)?.contentIntent
         if (pendingIntent == null) {
             Toast.makeText(this, R.string.msg_cannot_open, Toast.LENGTH_SHORT).show()
@@ -364,11 +376,15 @@ class PanelActivity : AppCompatActivity() {
         val result = attemptOpen {
             pendingIntent.send(this, 0, null, null, null, null, options)
         }
-        if (
-            result is OpenResult.Failed ||
-            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-        ) {
+        if (result is OpenResult.Failed) {
             Toast.makeText(this, R.string.msg_cannot_open, Toast.LENGTH_SHORT).show()
+            return
+        }
+        pendingOpenCheck = lifecycleScope.launch {
+            delay(OPEN_CHECK_DELAY_MS)
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                Toast.makeText(this@PanelActivity, R.string.msg_cannot_open, Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -440,3 +456,6 @@ class PanelActivity : AppCompatActivity() {
 
 /** Saved-state key for the panel's active root page (family §2). */
 private const val STATE_PAGE = "panel.page"
+
+/** Grace period after [PendingIntent.send] for AMS to pause the panel before toasting failure. */
+internal const val OPEN_CHECK_DELAY_MS = 400L
