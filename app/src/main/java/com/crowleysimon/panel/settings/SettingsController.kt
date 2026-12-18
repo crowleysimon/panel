@@ -163,7 +163,14 @@ class SettingsController @Inject constructor(
         val display = SettingsSection(
             title = R.string.section_display,
             rows = listOf(
-                SliderRow(RowIds.BRIGHTNESS, R.string.row_brightness, brightness, 100),
+                SliderRow(
+                    id = RowIds.BRIGHTNESS,
+                    label = R.string.row_brightness,
+                    value = brightness,
+                    max = 100,
+                    enabled = canWrite,
+                    disabledReason = if (canWrite) null else R.string.reason_needs_write_settings,
+                ),
                 ToggleRow(
                     id = RowIds.ROTATE,
                     label = R.string.row_auto_rotate,

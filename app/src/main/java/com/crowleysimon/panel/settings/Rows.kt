@@ -30,6 +30,9 @@ data class SliderRow(
     override val label: Int,
     val value: Int,
     val max: Int,
+    val enabled: Boolean = true,
+    /** @StringRes — null when the row is not restricted. */
+    val disabledReason: Int? = null,
 ) : RowState
 
 data class ChoiceRow(

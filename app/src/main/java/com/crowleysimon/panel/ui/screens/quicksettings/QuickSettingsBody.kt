@@ -128,6 +128,8 @@ fun QuickSettingsBody(
                                 onValueStep = { delta -> onRowAction(RowAction.Adjust(row.id, delta)) },
                                 tag = "slider_${row.id}",
                                 shortcutPosition = index,
+                                enabled = row.enabled,
+                                reason = row.disabledReason?.let { stringResource(it) },
                             )
 
                             is ToggleRow -> ToggleRowView(

@@ -537,8 +537,10 @@ class PanelKeyFlowTest {
         resumePanel()
         openQuickSettings()
 
-        composeRule.onNodeWithText(string(R.string.reason_needs_write_settings))
-            .assertIsDisplayed()
+        val writeReasons = composeRule.onAllNodesWithText(string(R.string.reason_needs_write_settings))
+        writeReasons.assertCountEquals(2)
+        writeReasons[0].assertIsDisplayed()
+        writeReasons[1].assertIsDisplayed()
         composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
         composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
 

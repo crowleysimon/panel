@@ -107,6 +107,8 @@ fun SliderRowView(
     modifier: Modifier = Modifier,
     tag: String = "",
     shortcutPosition: Int = -1,
+    enabled: Boolean = true,
+    reason: String? = null,
 ) {
     val badge = shortcutNumberFor(shortcutPosition)
     Column(modifier = modifier.fillMaxWidth()) {
@@ -138,6 +140,13 @@ fun SliderRowView(
                 softWrap = false,
             )
         }
+        if (reason != null) {
+            Text(
+                text = reason,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         Spacer(Modifier.height(4.dp))
         val sliderState = rememberSliderState(value = value, steps = 0, trackRange = 0f..max)
         // External changes (volume rocker, other apps) must stay authoritative,
@@ -154,6 +163,7 @@ fun SliderRowView(
                     diff <= -step / 2f -> onValueStep(-1)
                 }
             },
+            enabled = enabled,
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (tag.isNotEmpty()) Modifier.testTag(tag) else Modifier),
