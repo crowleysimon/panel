@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
+import android.util.Log
 import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.compose.setContent
@@ -449,6 +450,7 @@ class PanelActivity : AppCompatActivity() {
             }
             startActivity(intent)
         } catch (e: ActivityNotFoundException) {
+            Log.w("PanelActivity", "Grant activity not found for $target", e)
             panelViewModel.clearOwnJump()
             Toast.makeText(this, R.string.msg_no_settings_page, Toast.LENGTH_SHORT).show()
         }
