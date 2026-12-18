@@ -186,6 +186,18 @@ class PanelLifecycleFlowTest {
     }
 
     @Test
+    fun aNewIntentRelaunchPopsSettingsSoThePageFlipIsVisible() {
+        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
+        composeRule.onAllNodesWithText(THEME_ROW).onFirst().assertIsDisplayed()
+
+        relaunchWith(relaunchIntent())
+
+        composeRule.onAllNodesWithText(string(R.string.title_quick_settings)).onFirst()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(THEME_ROW).assertDoesNotExist()
+    }
+
+    @Test
     fun aNewIntentRelaunchWhilePausedFlipsTheVisiblePanel() {
         composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst()
             .assertIsDisplayed()

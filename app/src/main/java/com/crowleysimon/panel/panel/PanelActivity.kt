@@ -247,6 +247,7 @@ class PanelActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        navigator.popToRoot()
         panelViewModel.onNewIntent()
     }
 
