@@ -469,7 +469,7 @@ class KeyLearningFlowTest {
         var seen: Int? = null
         while (System.nanoTime() < deadline) {
             seen = runBlocking { settingsStore.configuredKeyCode.first() }
-            if (seen == expected) return
+            if (seen == expected && !KeyLearningState.learning.value) return
             Thread.sleep(25)
             composeRule.waitForIdle()
         }

@@ -72,6 +72,7 @@ import com.crowleysimon.panel.ui.nav.AppController
 import com.crowleysimon.panel.ui.nav.HardwareKey
 import com.crowleysimon.panel.ui.nav.Navigator
 import com.crowleysimon.panel.ui.nav.Screen
+import com.crowleysimon.panel.ui.screens.settings.SettingsViewModel
 import com.crowleysimon.panel.ui.screens.setup.SetupViewModel
 import com.crowleysimon.panel.ui.theme.SettingsTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -87,6 +88,7 @@ class PanelActivity : AppCompatActivity() {
     private lateinit var controller: AppController
     private val panelViewModel: PanelViewModel by viewModels()
     private val setupViewModel: SetupViewModel by viewModels()
+    private val settingsViewModel: SettingsViewModel by viewModels()
 
     @Inject
     lateinit var settingsController: SettingsController
@@ -153,12 +155,17 @@ class PanelActivity : AppCompatActivity() {
                 initial = HintBarStyle.DEFAULT,
             )
             val themeMode: ThemeMode? by settingsStore.themeMode.collectAsState(initial = null)
+            val themeWritePending by settingsViewModel.themeWritesPending.collectAsState()
+            // Apply external durable changes directly, but never recreate in the middle of
+            // this screen's write: DataStore emits before its family mirror result arrives.
+            // Errors are saved by SettingsViewModel so any resulting recreation retains them.
             // Apply only the store's first real value. The old SYSTEM placeholder write
             // ran before the store loaded, so every creation bounced a persisted LIGHT
             // through MODE_NIGHT_AUTO and back, relaunching the panel until force-stop
             // (0006). The effect waits for the store instead, and the last-applied
             // guard keeps a repeat emission from writing the same mode again.
-            LaunchedEffect(themeMode) {
+            LaunchedEffect(themeMode, themeWritePending) {
+                if (themeWritePending) return@LaunchedEffect
                 val mode = themeMode ?: return@LaunchedEffect
                 val nightMode = mode.toUiNightMode()
                 if (nightMode == appliedNightMode) return@LaunchedEffect
@@ -172,6 +179,7 @@ class PanelActivity : AppCompatActivity() {
                         val panel by panelViewModel.state.collectAsState()
                         val now by panelViewModel.now.collectAsState()
                         val items by repository.items.collectAsState()
+                        val notificationsAvailable by repository.snapshotAvailable.collectAsState()
                         val pending by repository.pendingDismissals.collectAsState()
                         val sections by settingsController.sections.collectAsState()
                         val nowPlaying by nowPlayingController.state.collectAsState()
@@ -182,6 +190,7 @@ class PanelActivity : AppCompatActivity() {
                             panel = panel,
                             now = now,
                             notifications = items,
+                            snapshotAvailable = notificationsAvailable,
                             pendingKeys = pending,
                             accessGranted = grantStatus.notificationAccess,
                             sections = sections,
@@ -428,16 +437,11 @@ class PanelActivity : AppCompatActivity() {
                 openGrant(outcome.target)
             }
 
-            SetupOutcome.StartLearning -> KeyLearningState.startLearning()
+            SetupOutcome.StartLearning -> setupViewModel.startLearning()
 
-            is SetupOutcome.SaveLearning -> {
-                lifecycleScope.launch {
-                    settingsStore.setConfiguredKeyCode(outcome.keyCode)
-                }
-                KeyLearningState.stopLearning()
-            }
+            is SetupOutcome.SaveLearning -> setupViewModel.saveLearning(outcome.keyCode)
 
-            SetupOutcome.StopLearning -> KeyLearningState.stopLearning()
+            SetupOutcome.StopLearning -> setupViewModel.stopLearning()
         }
     }
 

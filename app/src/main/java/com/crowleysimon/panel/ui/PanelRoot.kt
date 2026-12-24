@@ -86,6 +86,7 @@ fun PanelRoot(
     onSkipBack: () -> Unit = {},
     onSkipForward: () -> Unit = {},
     onOpenPlayer: () -> Unit = {},
+    snapshotAvailable: Boolean = true,
 ) {
     BackHandler(enabled = navigator.canGoBack) { navigator.pop() }
 
@@ -155,6 +156,7 @@ fun PanelRoot(
                         panel = panel,
                         now = now,
                         notifications = notifications,
+                        snapshotAvailable = snapshotAvailable,
                         pendingKeys = pendingKeys,
                         accessGranted = accessGranted,
                         sections = sections,
@@ -199,6 +201,7 @@ private fun PanelBranch(
     panel: PanelUiState,
     now: Long,
     notifications: List<NotificationItem>,
+    snapshotAvailable: Boolean,
     pendingKeys: Set<String>,
     accessGranted: Boolean,
     sections: List<SettingsSection>,
@@ -255,6 +258,7 @@ private fun PanelBranch(
             when (panel.page) {
                 PanelPage.NOTIFICATIONS -> NotificationsBody(
                     items = notifications,
+                    snapshotAvailable = snapshotAvailable,
                     selectedIndex = notificationsIndex,
                     pendingKeys = pendingKeys,
                     now = now,

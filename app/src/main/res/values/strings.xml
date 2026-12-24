@@ -36,6 +36,10 @@
     <string name="common_close">Close</string>
     <string name="list_more">%1$d more</string>
     <string name="title_settings">Settings</string>
+    <string name="msg_setting_save_failed">Couldn\'t save that setting. Try again.</string>
+    <string name="msg_family_mirror_failed">Saved on Panel, but couldn\'t update family apps.</string>
+    <string name="msg_key_save_failed">Couldn\'t save panel button. Press Save to retry.</string>
+    <string name="notifications_unavailable">Notifications unavailable. Will retry briefly.</string>
     <string name="row_theme">Theme</string>
     <string name="row_hint_bar_style">Hint bar</string>
     <string name="row_family_default_subtitle">Applies to all family apps</string>
