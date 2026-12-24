@@ -3,7 +3,10 @@ package com.crowleysimon.panel.ui.screens.settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -84,6 +87,8 @@ fun SettingsScreen(
     val viewModel: SettingsViewModel = hiltViewModel()
     val themeMode by viewModel.themeMode.collectAsCompatState()
     val hintBarStyle by viewModel.hintBarStyle.collectAsCompatState()
+    val saveError by viewModel.saveError.collectAsCompatState()
+    val snackbar = remember { SnackbarHostState() }
     var selectedIndex by rememberSaveable { mutableIntStateOf(0) }
 
     val rows = remember(themeMode, hintBarStyle) {
@@ -110,6 +115,13 @@ fun SettingsScreen(
         )
     }
 
+    val saveErrorMessage = saveError?.let { stringResource(it) }
+    LaunchedEffect(saveError) {
+        val message = saveErrorMessage ?: return@LaunchedEffect
+        snackbar.showSnackbar(message)
+        viewModel.dismissSaveError()
+    }
+
     fun apply(action: RowAction) {
         when (val route = routeSettingsRow(action)) {
             is SettingsRoute.CycleTheme -> viewModel.cycleTheme(route.direction)
@@ -129,6 +141,7 @@ fun SettingsScreen(
             onRowAction = ::apply,
             modifier = Modifier.weight(1f),
         )
+        SnackbarHost(snackbar)
         val pageHints = listOfNotNull(
             // Jump rows only respond to OK, so only advertise arrows for the
             // rows that actually cycle on Left/Right.

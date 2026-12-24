@@ -113,6 +113,20 @@ class FamilyPreferencesFlowTest {
         composeRule.awaitListFocus("row_${RowIds.THEME}")
     }
 
+    private fun awaitObserverDelivery(predicate: () -> Boolean) {
+        val deadline = System.nanoTime() + TIMEOUT_NANOS
+        do {
+            composeRule.runOnUiThread { shadowOf(Looper.getMainLooper()).idle() }
+            composeRule.waitForIdle()
+            if (predicate()) return
+            Thread.sleep(20)
+        } while (System.nanoTime() < deadline)
+        assertTrue(
+            "ContentObserver delivery must follow the published mirror; notifications=$notifiedUris",
+            predicate(),
+        )
+    }
+
     private fun awaitFamilyPrefs(
         description: String,
         predicate: (FamilyPreferences) -> Boolean,
@@ -141,6 +155,7 @@ class FamilyPreferencesFlowTest {
 
         composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
         awaitFamilyPrefs("theme LIGHT") { it.themeMode == FamilyThemeMode.LIGHT }
+        awaitObserverDelivery { notifiedUris.contains(FamilyPreferencesContract.CONTENT_URI) }
         assertTrue(
             "provider must notify observers on ${FamilyPreferencesContract.CONTENT_URI}",
             notifiedUris.contains(FamilyPreferencesContract.CONTENT_URI),
@@ -149,6 +164,7 @@ class FamilyPreferencesFlowTest {
         val notificationsAfterLight = notifiedUris.size
         composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
         awaitFamilyPrefs("theme DARK") { it.themeMode == FamilyThemeMode.DARK }
+        awaitObserverDelivery { notifiedUris.size > notificationsAfterLight }
         assertTrue(
             "second theme change must fire another ContentObserver notification",
             notifiedUris.size > notificationsAfterLight,
@@ -167,6 +183,7 @@ class FamilyPreferencesFlowTest {
         // Default -> Compact.
         composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
         awaitFamilyPrefs("hint bar COMPACT") { it.hintBarStyle == FamilyHintBarStyle.COMPACT }
+        awaitObserverDelivery { notifiedUris.contains(FamilyPreferencesContract.CONTENT_URI) }
         assertTrue(notifiedUris.contains(FamilyPreferencesContract.CONTENT_URI))
 
         // Compact -> Off: the provider publishes OFF and the in-app HintBar hides.

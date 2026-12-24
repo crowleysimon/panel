@@ -354,8 +354,9 @@ class QuickSettingsPlatformFlowTest {
     // --- Torch, through the real CameraManager shadow ---------------------------------------------
 
     private fun addCamera() {
-        // The SDK constructor is package-private; the instrumented android-all jar Robolectric
-        // loads exposes a no-arg one, reached the same way Robolectric's own tests reach it.
+        // Robolectric's fake characteristics do not declare flash capability.
+        // AndroidTorchOps must therefore keep the flashlight unavailable; its
+        // capability and callback selection is exercised by FlashCapableCameraSelectionTest.
         shadowOf(cameraManager()).addCamera(
             "0",
             org.robolectric.util.ReflectionHelpers.callConstructor(CameraCharacteristics::class.java),
@@ -363,40 +364,17 @@ class QuickSettingsPlatformFlowTest {
     }
 
     @Test
-    fun cameraTorchCallbackFlipsAvailabilityAndRefreshesTheRow() {
+    fun fakeCameraWithoutFlashNeverActivatesTorch() {
         leaveSetup()
         addCamera()
-        // A stop/start re-runs `AndroidTorchOps.startObserving`, which reads the camera list.
         resumePanel()
         openQuickSettingsAt(RowIds.FLASHLIGHT)
         composeRule.onNodeWithText(string(R.string.reason_torch_unavailable)).assertIsDisplayed()
 
-        // What the platform delivers to a registered torch callback; Robolectric only
-        // models it through setTorchMode, which is exactly the callback path.
+        // A callback cannot create a flash capability absent from camera characteristics.
         cameraManager().setTorchMode("0", false)
         composeRule.waitForIdle()
-
-        composeRule.onNodeWithText(string(R.string.reason_torch_unavailable)).assertDoesNotExist()
         composeRule.onNodeWithText("3 Flashlight").assertIsDisplayed()
-    }
-
-    @Test
-    fun torchRowTogglesTheRealCameraTorch() {
-        leaveSetup()
-        addCamera()
-        resumePanel()
-        // Make the row available so its enabled state is the production one.
-        cameraManager().setTorchMode("0", false)
-        openQuickSettingsAt(RowIds.FLASHLIGHT)
-
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
-
-        assertTrue(
-            "the row must reach CameraManager.setTorchMode",
-            shadowOf(cameraManager()).getTorchMode("0"),
-        )
-        composeRule.onNodeWithTag("row_${RowIds.FLASHLIGHT}").assertIsDisplayed()
-
         composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
         assertFalse(shadowOf(cameraManager()).getTorchMode("0"))
     }

@@ -13,6 +13,7 @@ data class SetupUiState(
     val learningActive: Boolean,
     val learnedKey: Int?,
     val savedKey: Int,
+    val saveError: Int? = null,
 )
 
 sealed interface SetupOutcome {

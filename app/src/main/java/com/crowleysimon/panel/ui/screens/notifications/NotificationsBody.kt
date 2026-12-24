@@ -39,7 +39,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.drawable.toBitmap
 import com.crowleysimon.family.ui.components.DpadList
 import com.crowleysimon.family.ui.components.EmptyState
 import com.crowleysimon.family.ui.components.FocusableRow
@@ -89,9 +88,19 @@ fun NotificationsBody(
     onSkipBack: () -> Unit = {},
     onSkipForward: () -> Unit = {},
     onOpenPlayer: () -> Unit = {},
+    snapshotAvailable: Boolean = true,
 ) {
     if (!accessGranted) {
         NotificationAccessRow(onRequestAccess = onRequestAccess, modifier = modifier)
+        return
+    }
+
+    if (!snapshotAvailable) {
+        EmptyState(
+            title = stringResource(R.string.notifications_unavailable),
+            subtitle = stringResource(R.string.notifications_empty_hint),
+            modifier = modifier.fillMaxSize(),
+        )
         return
     }
 
@@ -506,9 +515,7 @@ private fun NotificationIcon(item: NotificationItem) {
             .background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center,
     ) {
-        val bitmap = item.icon?.let { icon ->
-            remember(icon) { runCatching { icon.toBitmap() }.getOrNull()?.asImageBitmap() }
-        }
+        val bitmap = remember(item.bitmap) { item.bitmap?.asImageBitmap() }
         if (bitmap != null) {
             Image(bitmap = bitmap, contentDescription = null)
         } else {

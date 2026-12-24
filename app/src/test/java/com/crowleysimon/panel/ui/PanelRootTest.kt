@@ -93,6 +93,7 @@ class PanelRootTest {
                     panel = panel,
                     now = 1_700_000_000_000L,
                     notifications = notifications,
+                    snapshotAvailable = true,
                     pendingKeys = pendingKeys,
                     accessGranted = accessGranted,
                     sections = sections,

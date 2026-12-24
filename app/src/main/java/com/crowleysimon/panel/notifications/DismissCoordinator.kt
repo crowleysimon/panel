@@ -32,33 +32,44 @@ class HandlerScheduler(
     }
 }
 
+/** A stable notification key identifies the slot; its post time identifies this posting. */
+data class NotificationInstance(val key: String, val postTime: Long)
+
 /**
- * Holds optimistic dismissals for the undo window. The system cancel is only
- * issued when the window expires without an undo (spec §5.2).
+ * Holds optimistic dismissals for the undo window. Retaining the instance, not just the key,
+ * prevents a same-key repost from being dismissed in the original posting's place.
  */
 class DismissCoordinator(
     private val scheduler: Scheduler,
-    private val onExpire: (String) -> Unit,
+    private val onExpire: (NotificationInstance) -> Unit,
     private val expireMs: Long = MAX_PENDING_DISMISS_MS,
 ) {
+    private val pendingInstances = mutableMapOf<String, NotificationInstance>()
     private val _pending = MutableStateFlow<Set<String>>(emptySet())
     val pending: StateFlow<Set<String>> = _pending.asStateFlow()
 
-    fun dismiss(key: String) {
-        if (key in _pending.value) return
-        _pending.value = _pending.value + key
-        scheduler.schedule(expireMs, key) { expire(key) }
+    fun dismiss(instance: NotificationInstance) {
+        val key = instance.key
+        if (key in pendingInstances) return
+        pendingInstances[key] = instance
+        _pending.value = pendingInstances.keys.toSet()
+        scheduler.schedule(expireMs, key) { expire(instance) }
     }
 
     fun undo(key: String) {
-        if (key !in _pending.value) return
+        if (pendingInstances.remove(key) == null) return
         scheduler.cancel(key)
-        _pending.value = _pending.value - key
+        _pending.value = pendingInstances.keys.toSet()
     }
 
-    private fun expire(key: String) {
-        if (key !in _pending.value) return
-        _pending.value = _pending.value - key
-        onExpire(key)
+    fun instanceForKey(key: String): NotificationInstance? = pendingInstances[key]
+
+    private fun expire(instance: NotificationInstance) {
+        val key = instance.key
+        // A stale callback from a replaced timer must never expire the newer instance.
+        if (pendingInstances[key] != instance) return
+        pendingInstances.remove(key)
+        _pending.value = pendingInstances.keys.toSet()
+        onExpire(instance)
     }
 }

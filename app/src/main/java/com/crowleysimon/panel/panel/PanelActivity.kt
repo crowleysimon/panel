@@ -172,6 +172,7 @@ class PanelActivity : AppCompatActivity() {
                         val panel by panelViewModel.state.collectAsState()
                         val now by panelViewModel.now.collectAsState()
                         val items by repository.items.collectAsState()
+                        val notificationsAvailable by repository.snapshotAvailable.collectAsState()
                         val pending by repository.pendingDismissals.collectAsState()
                         val sections by settingsController.sections.collectAsState()
                         val nowPlaying by nowPlayingController.state.collectAsState()
@@ -182,6 +183,7 @@ class PanelActivity : AppCompatActivity() {
                             panel = panel,
                             now = now,
                             notifications = items,
+                            snapshotAvailable = notificationsAvailable,
                             pendingKeys = pending,
                             accessGranted = grantStatus.notificationAccess,
                             sections = sections,
@@ -428,16 +430,11 @@ class PanelActivity : AppCompatActivity() {
                 openGrant(outcome.target)
             }
 
-            SetupOutcome.StartLearning -> KeyLearningState.startLearning()
+            SetupOutcome.StartLearning -> setupViewModel.startLearning()
 
-            is SetupOutcome.SaveLearning -> {
-                lifecycleScope.launch {
-                    settingsStore.setConfiguredKeyCode(outcome.keyCode)
-                }
-                KeyLearningState.stopLearning()
-            }
+            is SetupOutcome.SaveLearning -> setupViewModel.saveLearning(outcome.keyCode)
 
-            SetupOutcome.StopLearning -> KeyLearningState.stopLearning()
+            SetupOutcome.StopLearning -> setupViewModel.stopLearning()
         }
     }
 
