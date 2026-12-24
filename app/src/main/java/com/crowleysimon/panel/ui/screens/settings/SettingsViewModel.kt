@@ -1,5 +1,6 @@
 package com.crowleysimon.panel.ui.screens.settings
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.crowleysimon.panel.R
@@ -36,6 +37,8 @@ internal class QueuedSetting<T>(
     private var generation = 0
     private var pending = 0
     private var persisted = default
+    private val _writesPending = MutableStateFlow(false)
+    val writesPending: StateFlow<Boolean> = _writesPending.asStateFlow()
 
     init {
         scope.launch {
@@ -60,6 +63,7 @@ internal class QueuedSetting<T>(
                         _value.value = persisted
                     }
                 }
+                if (pending == 0) _writesPending.value = false
             }
         }
     }
@@ -68,6 +72,7 @@ internal class QueuedSetting<T>(
     fun update(transform: (T) -> T) {
         generation++
         pending++
+        _writesPending.value = true
         _value.value = transform(_value.value)
         check(changes.trySend(Change(generation, _value.value)).isSuccess)
     }
@@ -76,9 +81,10 @@ internal class QueuedSetting<T>(
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     settings: SettingsStore,
+    private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
-    private val themeError = MutableStateFlow<Int?>(null)
-    private val hintError = MutableStateFlow<Int?>(null)
+    private val themeError = savedStateHandle.getStateFlow<Int?>(THEME_ERROR_KEY, null)
+    private val hintError = savedStateHandle.getStateFlow<Int?>(HINT_ERROR_KEY, null)
     val saveError: StateFlow<Int?> = combine(themeError, hintError) { theme, hint ->
         theme ?: hint
     }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null)
@@ -88,16 +94,17 @@ class SettingsViewModel @Inject constructor(
         source = settings.themeMode,
         default = ThemeMode.SYSTEM,
         persist = settings::setThemeMode,
-        onResult = { themeError.value = messageFor(it) },
+        onResult = { savedStateHandle[THEME_ERROR_KEY] = messageFor(it) },
     )
     val themeMode: StateFlow<ThemeMode> = themeUpdates.value
+    val themeWritesPending: StateFlow<Boolean> = themeUpdates.writesPending
 
     private val hintUpdates = QueuedSetting(
         scope = viewModelScope,
         source = settings.hintBarStyle,
         default = HintBarStyle.DEFAULT,
         persist = settings::setHintBarStyle,
-        onResult = { hintError.value = messageFor(it) },
+        onResult = { savedStateHandle[HINT_ERROR_KEY] = messageFor(it) },
     )
     val hintBarStyle: StateFlow<HintBarStyle> = hintUpdates.value
 
@@ -116,13 +123,18 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun dismissSaveError() {
-        themeError.value = null
-        hintError.value = null
+        savedStateHandle[THEME_ERROR_KEY] = null
+        savedStateHandle[HINT_ERROR_KEY] = null
     }
 
     internal fun <T> neighbour(values: List<T>, current: T, direction: Int): T {
         val index = values.indexOf(current).coerceAtLeast(0)
         val step = if (direction < 0) -1 else 1
         return values[(index + step + values.size) % values.size]
+    }
+
+    private companion object {
+        const val THEME_ERROR_KEY = "settings.themeSaveError"
+        const val HINT_ERROR_KEY = "settings.hintSaveError"
     }
 }

@@ -30,9 +30,11 @@ open class NotificationListener : NotificationListenerService() {
     private val retryScheduler by lazy { HandlerScheduler(main) }
     private var generation = 0L
     private var retryAttempt = 0
+    private var connected = false
+    private var pendingCommit: Runnable? = null
 
     @Volatile
-    private var latestActive: List<StatusBarNotification> = emptyList()
+    private var latestActive: List<StatusBarNotification>? = null
 
     @VisibleForTesting
     internal var preparationDispatcher: CoroutineDispatcher = Dispatchers.Default
@@ -41,27 +43,39 @@ open class NotificationListener : NotificationListenerService() {
     internal var activeNotificationsReader: (() -> Array<StatusBarNotification>?)? = null
 
     override fun onListenerConnected() {
+        connected = true
         instance = this
         publish()
         super.onListenerConnected()
     }
 
     override fun onListenerDisconnected() {
+        connected = false
         if (instance === this) instance = null
-        generation++
-        retryAttempt = 0
-        retryScheduler.cancel(RESYNC_TOKEN)
-        repository.markSnapshotUnavailable()
+        invalidateSnapshot(resetRetries = true)
         super.onListenerDisconnected()
     }
 
     override fun onDestroy() {
-        generation++
-        retryScheduler.cancel(RESYNC_TOKEN)
+        connected = false
+        invalidateSnapshot(resetRetries = true)
         preparationScope.cancel()
         if (instance === this) instance = null
-        repository.markSnapshotUnavailable()
         super.onDestroy()
+    }
+
+    private fun invalidateSnapshot(resetRetries: Boolean = false) {
+        generation++
+        latestActive = null
+        cancelPendingCommit()
+        if (resetRetries) retryAttempt = 0
+        retryScheduler.cancel(RESYNC_TOKEN)
+        repository.markSnapshotUnavailable()
+    }
+
+    private fun cancelPendingCommit() {
+        pendingCommit?.let(main::removeCallbacks)
+        pendingCommit = null
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) = publish()
@@ -72,14 +86,19 @@ open class NotificationListener : NotificationListenerService() {
     fun refreshNow() = publish()
 
     private fun publish() {
+        // Listener callbacks can race disconnect; stale data must not start another conversion.
+        if (!connected) return
         val active = try {
             (activeNotificationsReader?.invoke() ?: activeNotifications)?.asList()
         } catch (e: Exception) {
             null
         }
-        if (active == null) {
-            repository.markSnapshotUnavailable()
-            scheduleResync()
+        if (active == null || !connected) {
+            // Invalidate before becoming unavailable, including any in-flight conversion.
+            if (connected) {
+                invalidateSnapshot()
+                scheduleResync()
+            }
             return
         }
         retryScheduler.cancel(RESYNC_TOKEN)
@@ -92,33 +111,46 @@ open class NotificationListener : NotificationListenerService() {
     /** Only one resource preparation and one newest pending snapshot may exist at once. */
     private fun prepareLatest(requestGeneration: Long) {
         val active = latestActive
+        if (!connected || active == null) {
+            preparing.set(false)
+            return
+        }
         preparationScope.launch(preparationDispatcher) {
             val prepared = try {
                 converter.prepare(active)
             } catch (e: Exception) {
                 null
             }
-            val commit = {
-                if (requestGeneration == generation) {
+            val commit = Runnable {
+                pendingCommit = null
+                if (connected && requestGeneration == generation) {
                     if (prepared == null) {
-                        repository.markSnapshotUnavailable()
+                        invalidateSnapshot()
                         scheduleResync()
                     } else {
                         repository.replaceAll(prepared)
                     }
                 }
                 preparing.set(false)
-                if (requestGeneration != generation && preparing.compareAndSet(false, true)) {
+                if (
+                    connected && latestActive != null && requestGeneration != generation &&
+                    preparing.compareAndSet(false, true)
+                ) {
                     prepareLatest(generation)
                 }
             }
-            if (Looper.myLooper() == Looper.getMainLooper()) commit() else main.post(commit)
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                commit.run()
+            } else {
+                pendingCommit = commit
+                main.post(commit)
+            }
         }
     }
 
     /** A failed read is unknown, never an authoritative empty list or forever-stale rows. */
     private fun scheduleResync() {
-        if (retryAttempt >= MAX_RESYNC_ATTEMPTS) return
+        if (!connected || retryAttempt >= MAX_RESYNC_ATTEMPTS) return
         retryAttempt++
         retryScheduler.schedule(RESYNC_DELAY_MS, RESYNC_TOKEN) { publish() }
     }

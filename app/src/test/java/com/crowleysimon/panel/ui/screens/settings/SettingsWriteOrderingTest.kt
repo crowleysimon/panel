@@ -68,6 +68,7 @@ class SettingsWriteOrderingTest {
         viewModel.cycleTheme(1)
         viewModel.cycleTheme(1)
         viewModel.cycleTheme(1)
+        assertEquals(true, viewModel.themeWritesPending.value)
         assertEquals(ThemeMode.SYSTEM, viewModel.themeMode.value)
         runCurrent()
         repeat(3) {
@@ -76,6 +77,7 @@ class SettingsWriteOrderingTest {
         }
         advanceUntilIdle()
         assertEquals(ThemeMode.SYSTEM, viewModel.themeMode.value)
+        assertEquals(false, viewModel.themeWritesPending.value)
         assertEquals(listOf("LIGHT", "DARK", "SYSTEM"), store.savedValues)
         assertEquals(null, viewModel.saveError.value)
     }
