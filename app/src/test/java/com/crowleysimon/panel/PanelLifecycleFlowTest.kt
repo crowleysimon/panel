@@ -1,28 +1,16 @@
 package com.crowleysimon.panel
 
 import android.content.Context
-import android.content.Intent
 import android.provider.Settings
-import android.view.KeyEvent
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.junit4.v2.AndroidComposeTestRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
-import androidx.test.ext.junit.rules.ActivityScenarioRule
 import com.crowleysimon.panel.di.TestAppModule
 import com.crowleysimon.panel.notifications.NotificationItem
 import com.crowleysimon.panel.notifications.NotificationRepository
-import com.crowleysimon.panel.panel.PanelActivity
 import com.crowleysimon.panel.settings.DndOps
 import com.crowleysimon.panel.settings.RowIds
 import com.crowleysimon.panel.testing.FakeDndOps
-import com.crowleysimon.panel.testing.awaitListFocus
-import com.crowleysimon.panel.testing.pressHardwareKey
+import com.crowleysimon.panel.testing.robots.activity.PanelLifecycleRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -51,23 +39,11 @@ import org.robolectric.annotation.Config
 @Config(application = HiltTestApplication::class, sdk = [34], qualifiers = "w360dp-h800dp")
 class PanelLifecycleFlowTest {
 
-    private val launchIntent = Intent(Intent.ACTION_MAIN)
-        .setClassName(
-            ApplicationProvider.getApplicationContext<Context>().packageName,
-            "com.crowleysimon.panel.panel.PanelActivity",
-        )
-
-    private val scenarioRule = ActivityScenarioRule<PanelActivity>(launchIntent)
-
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = AndroidComposeTestRule(scenarioRule) { rule ->
-        var activity: PanelActivity? = null
-        rule.scenario.onActivity { activity = it }
-        requireNotNull(activity) { "PanelActivity was not launched" }
-    }
+    val panel = PanelLifecycleRobot()
 
     @Inject
     lateinit var repository: NotificationRepository
@@ -89,7 +65,7 @@ class PanelLifecycleFlowTest {
 
     private fun seed(vararg items: NotificationItem) {
         repository.replaceAll(items.toList())
-        composeRule.waitForIdle()
+        panel.waitForIdle()
     }
 
     private fun item(key: String, title: String) = NotificationItem(
@@ -107,166 +83,125 @@ class PanelLifecycleFlowTest {
             "enabled_notification_listeners",
             "${context().packageName}/$INTERCEPTOR_CLASS",
         )
-        interruptAndResume()
-    }
-
-    private fun interruptAndResume() {
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        composeRule.waitForIdle()
+        panel.interruptAndResume()
     }
 
     @Test
     fun aCategoryLessCreateLandsOnNotificationsInsteadOfSetup() {
-        composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst()
-            .assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.title_setup)).assertDoesNotExist()
+        panel.assertFirstTextDisplayed(string(R.string.title_notifications))
+        panel.assertAbsent(string(R.string.title_setup))
     }
 
     @Test
     fun anInterruptionWhileQuickSettingsIsFlippedResetsThePage() {
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_CALL)
-        composeRule.onAllNodesWithText(string(R.string.title_quick_settings)).onFirst()
-            .assertIsDisplayed()
+        panel.pressCall()
+        panel.assertFirstTextDisplayed(string(R.string.title_quick_settings))
 
-        interruptAndResume()
+        panel.interruptAndResume()
 
-        composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst()
-            .assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.title_quick_settings)).assertDoesNotExist()
+        panel.assertFirstTextDisplayed(string(R.string.title_notifications))
+        panel.assertAbsent(string(R.string.title_quick_settings))
     }
 
     @Test
     fun anOwnJumpFromSettingsSurvivesAnInterruption() {
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitListFocus("row_${RowIds.THEME}")
-        repeat(2) { composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN) }
-        composeRule.onNodeWithTag("row_${RowIds.JUMP_WIFI}").assertIsSelected()
+        panel.pressPound()
+        panel.awaitListFocus("row_${RowIds.THEME}")
+        panel.pressDown(2)
+        panel.assertSelected("row_${RowIds.JUMP_WIFI}")
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)   // own jump
+        panel.pressCenter()   // own jump
 
-        interruptAndResume()
+        panel.interruptAndResume()
 
         // The pushed Settings screen is still on the stack, not dropped to the root.
-        composeRule.onAllNodesWithText(THEME_ROW).onFirst().assertIsDisplayed()
+        panel.assertFirstTextDisplayed(THEME_ROW)
     }
 
     @Test
     fun anOwnJumpFromQuickSettingsPreservesThePage() {
         (dnd as FakeDndOps).access = false
-        interruptAndResume()                                        // rebuild rows without the grant
+        panel.interruptAndResume()                                        // rebuild rows without the grant
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_CALL)
-        composeRule.awaitListFocus("row_${RowIds.BRIGHTNESS}")
-        repeat(FOUR_DOWNS) { composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN) }
-        composeRule.onNodeWithTag("row_${RowIds.DND}").assertIsSelected()
+        panel.pressCall()
+        panel.awaitListFocus("row_${RowIds.BRIGHTNESS}")
+        panel.pressDown(FOUR_DOWNS)
+        panel.assertSelected("row_${RowIds.DND}")
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)   // own jump to the grant
+        panel.pressCenter()   // own jump to the grant
 
-        interruptAndResume()
+        panel.interruptAndResume()
 
-        composeRule.onAllNodesWithText(string(R.string.title_quick_settings)).onFirst()
-            .assertIsDisplayed()
+        panel.assertFirstTextDisplayed(string(R.string.title_quick_settings))
     }
 
     @Test
     fun aNewIntentRelaunchFlipsTheVisiblePanelOnceAndDebouncesTheSecondPress() {
-        composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst()
-            .assertIsDisplayed()
+        panel.assertFirstTextDisplayed(string(R.string.title_notifications))
 
-        relaunchWith(relaunchIntent())
-        composeRule.onAllNodesWithText(string(R.string.title_quick_settings)).onFirst()
-            .assertIsDisplayed()
+        panel.relaunchWithNewIntent()
+        panel.assertFirstTextDisplayed(string(R.string.title_quick_settings))
 
         // The production 300 ms debounce against the fixed graph clock: the second
         // press at the same instant is swallowed.
-        relaunchWith(relaunchIntent())
-        composeRule.onAllNodesWithText(string(R.string.title_quick_settings)).onFirst()
-            .assertIsDisplayed()
+        panel.relaunchWithNewIntent()
+        panel.assertFirstTextDisplayed(string(R.string.title_quick_settings))
     }
 
     @Test
     fun aNewIntentRelaunchPopsSettingsSoThePageFlipIsVisible() {
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
-        composeRule.onAllNodesWithText(THEME_ROW).onFirst().assertIsDisplayed()
+        panel.pressPound()
+        panel.assertFirstTextDisplayed(THEME_ROW)
 
-        relaunchWith(relaunchIntent())
+        panel.relaunchWithNewIntent()
 
-        composeRule.onAllNodesWithText(string(R.string.title_quick_settings)).onFirst()
-            .assertIsDisplayed()
-        composeRule.onNodeWithText(THEME_ROW).assertDoesNotExist()
+        panel.assertFirstTextDisplayed(string(R.string.title_quick_settings))
+        panel.assertAbsent(THEME_ROW)
     }
 
     @Test
     fun aNewIntentRelaunchWhilePausedFlipsTheVisiblePanel() {
-        composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst()
-            .assertIsDisplayed()
+        panel.assertFirstTextDisplayed(string(R.string.title_notifications))
 
         // A singleTask relaunch of the resumed activity pauses it, delivers the new
         // intent and resumes it: onPause -> onNewIntent -> onResume (no onStop).
         // The pause must not reset the session, or the intent cannot flip it.
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
-        composeRule.activityRule.scenario.onActivity { activity ->
-            ON_NEW_INTENT.invoke(activity, relaunchIntent())
-        }
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        composeRule.waitForIdle()
+        panel.relaunchWhilePaused()
 
-        composeRule.onAllNodesWithText(string(R.string.title_quick_settings)).onFirst()
-            .assertIsDisplayed()
+        panel.assertFirstTextDisplayed(string(R.string.title_quick_settings))
     }
 
     @Test
     fun aNewIntentWhileStoppedIsAFreshSummonNotAFlip() {
-        relaunchWith(relaunchIntent())
-        composeRule.onAllNodesWithText(string(R.string.title_quick_settings)).onFirst()
-            .assertIsDisplayed()
+        panel.relaunchWithNewIntent()
+        panel.assertFirstTextDisplayed(string(R.string.title_quick_settings))
 
         // Move past the 300 ms debounce so it cannot mask the visibility guard.
         TestAppModule.clock.advanceByMillis(400)
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        relaunchWith(relaunchIntent())
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        composeRule.waitForIdle()
+        panel.moveTo(Lifecycle.State.CREATED)
+        panel.relaunchWithNewIntent()
+        panel.moveTo(Lifecycle.State.RESUMED)
+        panel.waitForIdle()
 
-        composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst()
-            .assertIsDisplayed()
+        panel.assertFirstTextDisplayed(string(R.string.title_notifications))
     }
 
     @Test
     fun eachRootPageKeepsItsSelectionAcrossAFlip() {
         grantListenerAccess()
         seed(item("a", ALPHA), item("b", BETA), item("c", GAMMA))
-        composeRule.awaitListFocus("notif_a")
-        repeat(2) { composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN) }
-        composeRule.onNodeWithTag("notif_c").assertIsSelected()
+        panel.awaitListFocus("notif_a")
+        panel.pressDown(2)
+        panel.assertSelected("notif_c")
 
         TestAppModule.clock.advanceByMillis(400)
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_CALL)          // flip to Quick settings
-        composeRule.onAllNodesWithText(string(R.string.title_quick_settings)).onFirst()
-            .assertIsDisplayed()
+        panel.pressCall()          // flip to Quick settings
+        panel.assertFirstTextDisplayed(string(R.string.title_quick_settings))
 
         TestAppModule.clock.advanceByMillis(400)
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_CALL)          // flip back
+        panel.pressCall()          // flip back
 
-        composeRule.onNodeWithTag("notif_c").assertIsSelected()
-    }
-
-    private fun relaunchIntent(): Intent = Intent(Intent.ACTION_MAIN)
-        .setClassName(
-            ApplicationProvider.getApplicationContext<Context>().packageName,
-            "com.crowleysimon.panel.panel.PanelActivity",
-        )
-
-    /**
-     * `onNewIntent` is protected — the framework is its only caller and the test
-     * scenario has no way to deliver a new intent — so it is reached by name, as
-     * the sibling tests reach `KeyInterceptor.onKeyEvent`. What runs behind it is
-     * production: `setIntent`, the shared state machine and the compose tree.
-     */
-    private fun relaunchWith(intent: Intent) {
-        composeRule.runOnUiThread { ON_NEW_INTENT.invoke(composeRule.activity, intent) }
-        composeRule.waitForIdle()
+        panel.assertSelected("notif_c")
     }
 
     private companion object {
@@ -276,9 +211,5 @@ class PanelLifecycleFlowTest {
         const val ALPHA = "Alpha"
         const val BETA = "Beta"
         const val GAMMA = "Gamma"
-
-        val ON_NEW_INTENT = PanelActivity::class.java
-            .getDeclaredMethod("onNewIntent", Intent::class.java)
-            .apply { isAccessible = true }
     }
 }

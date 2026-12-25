@@ -5,27 +5,12 @@ import android.app.PendingIntent
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
-import android.os.Looper
 import android.provider.Settings
 import android.view.KeyEvent
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.panel.notifications.NotificationItem
 import com.crowleysimon.panel.notifications.NotificationRepository
-import com.crowleysimon.panel.panel.OPEN_CHECK_DELAY_MS
-import com.crowleysimon.panel.panel.PanelActivity
 import com.crowleysimon.panel.settings.DndOps
 import com.crowleysimon.panel.settings.HintBarStyle
 import com.crowleysimon.panel.settings.RowIds
@@ -35,18 +20,18 @@ import com.crowleysimon.panel.settings.ThemeMode
 import com.crowleysimon.panel.testing.FakeDndOps
 import com.crowleysimon.panel.testing.FakeSystemSettingsOps
 import com.crowleysimon.panel.testing.assertConsumed
-import com.crowleysimon.panel.testing.awaitListFocus
-import com.crowleysimon.panel.testing.dispatchKey
-import com.crowleysimon.panel.testing.holdHardwareKey
 import com.crowleysimon.panel.testing.nextAppStartedIntent
-import com.crowleysimon.panel.testing.nextStartedIntent
-import com.crowleysimon.panel.testing.pressHardwareKey
+import com.crowleysimon.panel.testing.robots.PanelActivityRobot
+import com.crowleysimon.panel.testing.robots.panelkeys.HardwareKeyRobot
+import com.crowleysimon.panel.testing.robots.panelkeys.NotificationPanelRobot
+import com.crowleysimon.panel.testing.robots.panelkeys.PanelKeyNavigationRobot
+import com.crowleysimon.panel.testing.robots.panelkeys.QuickSettingsPanelRobot
+import com.crowleysimon.panel.testing.robots.panelkeys.SettingsPanelRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import java.text.SimpleDateFormat
 import java.time.Clock
-import java.time.Duration
 import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
@@ -63,7 +48,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowToast
 
@@ -84,7 +68,13 @@ class PanelKeyFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<PanelActivity>()
+    val panelActivity = PanelActivityRobot()
+
+    private val keys = HardwareKeyRobot(panelActivity)
+    private val navigation = PanelKeyNavigationRobot(panelActivity, keys)
+    private val notifications = NotificationPanelRobot(panelActivity)
+    private val quickSettings = QuickSettingsPanelRobot(panelActivity)
+    private val settings = SettingsPanelRobot(panelActivity)
 
     @Inject
     lateinit var repository: NotificationRepository
@@ -111,13 +101,13 @@ class PanelKeyFlowTest {
     @Test
     fun withoutListenerAccessOkOpensTheGrantFromTheNumberedRow() {
         leaveSetup()
-        composeRule.onNodeWithText(string(R.string.notifications_no_access)).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.notifications_empty)).assertDoesNotExist()
-        composeRule.onNodeWithText("1 Notification access").assertIsDisplayed()
-        composeRule.awaitListFocus("notifications_access_row")
-        composeRule.onNodeWithTag("notifications_access_row").assertIsSelected()
+        notifications.assertTextDisplayed(string(R.string.notifications_no_access))
+        notifications.assertTextAbsent(string(R.string.notifications_empty))
+        notifications.assertTextDisplayed("1 Notification access")
+        navigation.awaitListFocus("notifications_access_row")
+        notifications.assertTagSelected("notifications_access_row")
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        keys.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
         assertEquals(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS, nextAppIntent()?.action)
     }
@@ -128,9 +118,7 @@ class PanelKeyFlowTest {
         // ScreenHeader renders its subtitle as "  $subtitle" — two leading spaces,
         // deliberately, in all eight apps.
         val clockTime = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(clock.millis()))
-        composeRule.onAllNodesWithText("  $clockTime", substring = true)
-            .onFirst()
-            .assertIsDisplayed()
+        notifications.assertFirstTextDisplayed("  $clockTime", substring = true)
     }
 
     @Test
@@ -148,10 +136,10 @@ class PanelKeyFlowTest {
         // The row renders `relativeTimestamp(context, now, postTime)`. The clamp and
         // the arithmetic under it are RelativeTimestampTest's job; this pins that the
         // rendered text really is the resolved resource on the graph's clock.
-        composeRule.onNodeWithText(string(R.string.time_minutes_short, 5)).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.time_hours_short, 3)).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.time_days_short, 2)).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.time_now)).assertIsDisplayed()
+        notifications.assertTextDisplayed(string(R.string.time_minutes_short, 5))
+        notifications.assertTextDisplayed(string(R.string.time_hours_short, 3))
+        notifications.assertTextDisplayed(string(R.string.time_days_short, 2))
+        notifications.assertTextDisplayed(string(R.string.time_now))
     }
 
     @Test
@@ -159,15 +147,14 @@ class PanelKeyFlowTest {
         leaveSetup()
         grantListenerAccess()
         seed(item("a", ALPHA), item("b", BETA), item("c", GAMMA))
-        composeRule.awaitListFocus("notif_a")
+        navigation.awaitListFocus("notif_a")
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        keys.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        keys.press(KeyEvent.KEYCODE_DPAD_LEFT)
 
         val undoHint = string(R.string.notifications_undo_hint)
-        composeRule.onNode(hasTestTag("notif_b") and hasAnyDescendant(hasText(undoHint)))
-            .assertIsDisplayed()
-        composeRule.onAllNodesWithText(undoHint).assertCountEquals(1)
+        notifications.assertUndoHintOnRow("notif_b", undoHint)
+        notifications.assertTextCount(undoHint, 1)
         // The optimistic removal, not just a repaint: the real repository is pending.
         assertEquals(setOf("b"), repository.pendingDismissals.value)
     }
@@ -177,15 +164,15 @@ class PanelKeyFlowTest {
         leaveSetup()
         grantListenerAccess()
         seed(item("a", ALPHA), item("b", BETA))
-        composeRule.awaitListFocus("notif_a")
+        navigation.awaitListFocus("notif_a")
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        keys.press(KeyEvent.KEYCODE_DPAD_LEFT)
         val undoHint = string(R.string.notifications_undo_hint)
-        composeRule.onAllNodesWithText(undoHint).assertCountEquals(1)
+        notifications.assertTextCount(undoHint, 1)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        keys.press(KeyEvent.KEYCODE_DPAD_RIGHT)
 
-        composeRule.onAllNodesWithText(undoHint).assertCountEquals(0)
+        notifications.assertTextCount(undoHint, 0)
         assertEquals(emptySet<String>(), repository.pendingDismissals.value)
     }
 
@@ -194,9 +181,9 @@ class PanelKeyFlowTest {
         leaveSetup()
         grantListenerAccess()
         seed(item("a", ALPHA))                 // contentIntent defaults to null
-        composeRule.awaitListFocus("notif_a")
+        navigation.awaitListFocus("notif_a")
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        keys.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
         assertEquals(string(R.string.msg_cannot_open), ShadowToast.getTextOfLatestToast())
         assertNull("no content intent may start anything", nextActivityIntent())
@@ -208,9 +195,9 @@ class PanelKeyFlowTest {
         grantListenerAccess()
         val canceled = intentFor(BETA).also { it.cancel() }
         seed(item("b", BETA, contentIntent = canceled))
-        composeRule.awaitListFocus("notif_b")
+        navigation.awaitListFocus("notif_b")
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        keys.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
         // PendingIntent.send throws CanceledException; the activity converts the
         // failure into the same toast rather than crashing on the real screen.
@@ -223,11 +210,11 @@ class PanelKeyFlowTest {
         leaveSetup()
         grantListenerAccess()
         seed(item("a", ALPHA, contentIntent = intentFor(ALPHA)))
-        composeRule.awaitListFocus("notif_a")
+        navigation.awaitListFocus("notif_a")
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        keys.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        val started = shadowOf(composeRule.activity).peekNextStartedActivityForResult()
+        val started = navigation.peekNextStartedActivityForResult()
         assertNotNull("the content intent must start its activity", started)
         assertEquals(uriFor(ALPHA), started?.intent?.data)
         val options = requireNotNull(started?.options) {
@@ -252,10 +239,8 @@ class PanelKeyFlowTest {
         // Robolectric records the start without moving the panel, which is the
         // still-resumed case a refused launch leaves behind. Once the grace
         // window elapses with the panel still resumed, it must not be a silent no-op.
-        composeRule.runOnUiThread {
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(OPEN_CHECK_DELAY_MS + 100))
-        }
-        composeRule.waitForIdle()
+        navigation.elapseOpenCheck()
+        panelActivity.waitForIdle()
         assertEquals(string(R.string.msg_cannot_open), ShadowToast.getTextOfLatestToast())
     }
 
@@ -264,13 +249,13 @@ class PanelKeyFlowTest {
         leaveSetup()
         grantListenerAccess()
         seed(item("a", ALPHA, contentIntent = intentFor(ALPHA)))
-        composeRule.awaitListFocus("notif_a")
+        navigation.awaitListFocus("notif_a")
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        keys.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
         assertNotNull(
             "the content intent must start its activity",
-            shadowOf(composeRule.activity).peekNextStartedActivityForResult(),
+            navigation.peekNextStartedActivityForResult(),
         )
         assertNull(
             "must not toast immediately after PendingIntent.send",
@@ -279,21 +264,17 @@ class PanelKeyFlowTest {
 
         // AMS pauses the panel as the target activity launches, cancelling the
         // deferred still-resumed check before its grace period expires.
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
-        composeRule.runOnUiThread {
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(OPEN_CHECK_DELAY_MS + 100))
-        }
+        navigation.moveTo(Lifecycle.State.STARTED)
+        navigation.elapseOpenCheck()
         assertNull(
             "pausing within the grace window must suppress the error toast",
             ShadowToast.getTextOfLatestToast(),
         )
 
         // Returning to the panel later must not fire a stale check either.
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        composeRule.runOnUiThread {
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(OPEN_CHECK_DELAY_MS + 100))
-        }
-        composeRule.waitForIdle()
+        navigation.moveTo(Lifecycle.State.RESUMED)
+        navigation.elapseOpenCheck()
+        panelActivity.waitForIdle()
         assertNull(
             "resuming later must not trigger a cancelled open check",
             ShadowToast.getTextOfLatestToast(),
@@ -309,17 +290,17 @@ class PanelKeyFlowTest {
             item("b", BETA, contentIntent = intentFor(BETA)),
             item("c", GAMMA, contentIntent = intentFor(GAMMA)),
         )
-        composeRule.awaitListFocus("notif_a")
+        navigation.awaitListFocus("notif_a")
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_UP)
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        keys.press(KeyEvent.KEYCODE_DPAD_UP)
+        keys.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
         assertEquals(uriFor(GAMMA), nextActivityIntent()?.data)
         assertNull("only the focused row's own intent may fire", nextActivityIntent())
 
         // Down from the last row wraps to the first, so the next OK is row one.
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        keys.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        keys.press(KeyEvent.KEYCODE_DPAD_CENTER)
         assertEquals(uriFor(ALPHA), nextActivityIntent()?.data)
     }
 
@@ -334,17 +315,16 @@ class PanelKeyFlowTest {
             item("d", DELTA),
             item("e", ECHO),
         )
-        composeRule.awaitListFocus("notif_a")
+        navigation.awaitListFocus("notif_a")
 
         // Four key-downs: one initial press and three auto-repeats, over five rows
         // so the last one cannot be confused with a wrap. Directions are
         // deliberately unguarded — if they were, holding one would not scroll.
-        composeRule.holdHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN, repeats = 3)
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        keys.hold(KeyEvent.KEYCODE_DPAD_DOWN, repeats = 3)
+        keys.press(KeyEvent.KEYCODE_DPAD_LEFT)
 
         val undoHint = string(R.string.notifications_undo_hint)
-        composeRule.onNode(hasTestTag("notif_e") and hasAnyDescendant(hasText(undoHint)))
-            .assertIsDisplayed()
+        notifications.assertUndoHintOnRow("notif_e", undoHint)
         assertEquals(setOf("e"), repository.pendingDismissals.value)
     }
 
@@ -357,17 +337,17 @@ class PanelKeyFlowTest {
             item("b", BETA, contentIntent = intentFor(BETA)),
             item("c", GAMMA, contentIntent = intentFor(GAMMA)),
         )
-        composeRule.awaitListFocus("notif_a")
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        navigation.awaitListFocus("notif_a")
+        keys.press(KeyEvent.KEYCODE_DPAD_DOWN)
 
         // The family-wide bug: an action key that fires on every auto-repeat.
-        composeRule.holdHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER, repeats = 3)
+        keys.hold(KeyEvent.KEYCODE_DPAD_CENTER, repeats = 3)
         assertEquals(uriFor(BETA), nextActivityIntent()?.data)
         assertNull("a held OK must open one notification, not four", nextActivityIntent())
 
         // ...and a second, deliberate press still acts: the guard is on the repeat,
         // never on the key.
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        keys.press(KeyEvent.KEYCODE_DPAD_CENTER)
         assertEquals(uriFor(BETA), nextActivityIntent()?.data)
     }
 
@@ -376,16 +356,14 @@ class PanelKeyFlowTest {
     @Test
     fun aHeldCallKeyFlipsThePanelOnceAndIgnoresItsAutoRepeats() {
         leaveSetup()
-        composeRule.holdHardwareKey(KeyEvent.KEYCODE_CALL, repeats = 1)
+        keys.hold(KeyEvent.KEYCODE_CALL, repeats = 1)
         // Call *toggles*, so one initial press plus one auto-repeat that was not
         // ignored would land back on Notifications. Landing on Quick settings is
         // therefore the assertion, not merely plausible. (A second flip is not
         // attempted: the machine debounces a summon against wall time, and the
         // graph's clock is fixed, so only the first flip in a test is possible.)
-        composeRule.onAllNodesWithText(string(R.string.title_quick_settings)).onFirst()
-            .assertIsDisplayed()
-        composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst()
-            .assertDoesNotExist()
+        quickSettings.assertFirstTextDisplayed(string(R.string.title_quick_settings))
+        notifications.assertFirstTextAbsent(string(R.string.title_notifications))
     }
 
     @Test
@@ -393,14 +371,13 @@ class PanelKeyFlowTest {
         leaveSetup()
 
         // # toggles, so an acted-on auto-repeat would push and pop in one gesture.
-        composeRule.holdHardwareKey(KeyEvent.KEYCODE_POUND, repeats = 1)
-        composeRule.onAllNodesWithText(THEME_ROW).onFirst().assertIsDisplayed()
-        composeRule.awaitListFocus("row_${RowIds.THEME}")
+        keys.hold(KeyEvent.KEYCODE_POUND, repeats = 1)
+        settings.assertFirstTextDisplayed(THEME_ROW)
+        navigation.awaitListFocus("row_${RowIds.THEME}")
 
-        composeRule.holdHardwareKey(KeyEvent.KEYCODE_POUND, repeats = 1)
-        composeRule.onNodeWithText(THEME_ROW).assertDoesNotExist()
-        composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst()
-            .assertIsDisplayed()
+        keys.hold(KeyEvent.KEYCODE_POUND, repeats = 1)
+        settings.assertTextAbsent(THEME_ROW)
+        notifications.assertFirstTextDisplayed(string(R.string.title_notifications))
     }
 
     @Test
@@ -410,21 +387,19 @@ class PanelKeyFlowTest {
         // Call is assigned (flips to the other root page) and consumed. The effect
         // is asserted alongside the consumption so an unrelated handler eating the
         // key cannot satisfy the claim.
-        assertConsumed(keyConsumed(KeyEvent.KEYCODE_CALL), "Call at the root")
-        composeRule.onAllNodesWithText(string(R.string.title_quick_settings)).onFirst()
-            .assertIsDisplayed()
+        assertConsumed(keys.dispatch(KeyEvent.KEYCODE_CALL), "Call at the root")
+        quickSettings.assertFirstTextDisplayed(string(R.string.title_quick_settings))
 
         // * is unassigned: AppController.handleKey(Star) is a deliberate no-op
         // (guidelines §1), but PanelActivity.onKeyDown returns true for KEYCODE_STAR
         // before consulting the result, so the Activity boundary consumes it and the
         // platform never sees it. Assert that, with the no-op as its effect.
-        assertConsumed(keyConsumed(KeyEvent.KEYCODE_STAR), "* at the root")
-        composeRule.onAllNodesWithText(string(R.string.title_quick_settings)).onFirst()
-            .assertIsDisplayed()
+        assertConsumed(keys.dispatch(KeyEvent.KEYCODE_STAR), "* at the root")
+        quickSettings.assertFirstTextDisplayed(string(R.string.title_quick_settings))
 
         // # is assigned (opens Settings) and consumed.
-        assertConsumed(keyConsumed(KeyEvent.KEYCODE_POUND), "# at the root")
-        composeRule.onAllNodesWithText(THEME_ROW).onFirst().assertIsDisplayed()
+        assertConsumed(keys.dispatch(KeyEvent.KEYCODE_POUND), "# at the root")
+        settings.assertFirstTextDisplayed(THEME_ROW)
 
         // Back is deliberately NOT asserted as unconsumed: PanelActivity has no
         // KEYCODE_BACK branch, so the event reaches the framework's own onKeyDown,
@@ -433,53 +408,49 @@ class PanelKeyFlowTest {
         // PanelRoot's BackHandler (enabled only while the stack can pop) to do —
         // closes the panel, which is the documented behaviour (device checklist:
         // "Press BACK -> panel closes").
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_BACK)
-        assertEquals(Lifecycle.State.RESUMED, composeRule.activity.lifecycle.currentState)
-        composeRule.onAllNodesWithText(string(R.string.title_quick_settings)).onFirst()
-            .assertIsDisplayed()
+        keys.press(KeyEvent.KEYCODE_BACK)
+        assertEquals(Lifecycle.State.RESUMED, navigation.lifecycleState)
+        quickSettings.assertFirstTextDisplayed(string(R.string.title_quick_settings))
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_BACK)
+        keys.press(KeyEvent.KEYCODE_BACK)
         assertTrue(
             "Back at the root has nothing to pop, so the panel closes",
-            composeRule.activity.isFinishing,
+            navigation.isFinishing,
         )
     }
 
     @Test
     fun backPopsThePushedSettingsScreenAndAnInterruptionReturnsToThePanel() {
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitListFocus("row_${RowIds.THEME}")
+        keys.press(KeyEvent.KEYCODE_POUND)
+        navigation.awaitListFocus("row_${RowIds.THEME}")
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_BACK)
+        keys.press(KeyEvent.KEYCODE_BACK)
 
-        composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst()
-            .assertIsDisplayed()
-        composeRule.onNodeWithText(THEME_ROW).assertDoesNotExist()
+        notifications.assertFirstTextDisplayed(string(R.string.title_notifications))
+        settings.assertTextAbsent(THEME_ROW)
 
         // And a non-own-jump interruption drops a pushed screen rather than
         // stranding the user on it when they come back.
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitListFocus("row_${RowIds.THEME}")
+        keys.press(KeyEvent.KEYCODE_POUND)
+        navigation.awaitListFocus("row_${RowIds.THEME}")
         resumePanel()
-        composeRule.onNodeWithText(THEME_ROW).assertDoesNotExist()
-        composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst()
-            .assertIsDisplayed()
+        settings.assertTextAbsent(THEME_ROW)
+        notifications.assertFirstTextDisplayed(string(R.string.title_notifications))
     }
 
     @Test
     fun withHardwareShortcutsOffAHardwareKeyDoesNotHijackTheScreen() {
         leaveSetup()
-        setHardwareShortcutsEnabled(false)
+        keys.setHardwareShortcutsEnabled(false)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_CALL)
-        composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst()
-            .assertIsDisplayed()
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
-        composeRule.onNodeWithText(THEME_ROW).assertDoesNotExist()
+        keys.press(KeyEvent.KEYCODE_CALL)
+        notifications.assertFirstTextDisplayed(string(R.string.title_notifications))
+        keys.press(KeyEvent.KEYCODE_POUND)
+        settings.assertTextAbsent(THEME_ROW)
 
-        setHardwareShortcutsEnabled(true)
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
-        composeRule.onAllNodesWithText(THEME_ROW).onFirst().assertIsDisplayed()
+        keys.setHardwareShortcutsEnabled(true)
+        keys.press(KeyEvent.KEYCODE_POUND)
+        settings.assertFirstTextDisplayed(THEME_ROW)
     }
 
     // --- Quick settings rows --------------------------------------------------------------------
@@ -489,14 +460,14 @@ class PanelKeyFlowTest {
         leaveSetup()
         openQuickSettings()
 
-        composeRule.onNodeWithText("50%").assertIsDisplayed()
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
-        composeRule.onNodeWithText("60%").assertIsDisplayed()
-        composeRule.onNodeWithText("50%").assertDoesNotExist()
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
-        composeRule.onNodeWithText("50%").assertIsDisplayed()
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
-        composeRule.onNodeWithText("40%").assertIsDisplayed()
+        quickSettings.assertTextDisplayed("50%")
+        keys.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        quickSettings.assertTextDisplayed("60%")
+        quickSettings.assertTextAbsent("50%")
+        keys.press(KeyEvent.KEYCODE_DPAD_LEFT)
+        quickSettings.assertTextDisplayed("50%")
+        keys.press(KeyEvent.KEYCODE_DPAD_LEFT)
+        quickSettings.assertTextDisplayed("40%")
     }
 
     @Test
@@ -506,8 +477,8 @@ class PanelKeyFlowTest {
         leaveSetup()
         openQuickSettings()
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        keys.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        keys.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
         assertTrue("the row action must reach the ops the graph bound", platform.rotate)
     }
@@ -521,7 +492,7 @@ class PanelKeyFlowTest {
 
         // "5" is the Do Not Disturb row, and the toggle is visible only through the
         // ops the graph bound: the row that moved must be the row that acted.
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_5)
+        keys.press(KeyEvent.KEYCODE_5)
 
         assertTrue("the digit must act on the row it selected", dnd.active)
     }
@@ -537,12 +508,12 @@ class PanelKeyFlowTest {
         resumePanel()
         openQuickSettings()
 
-        val writeReasons = composeRule.onAllNodesWithText(string(R.string.reason_needs_write_settings))
-        writeReasons.assertCountEquals(2)
-        writeReasons[0].assertIsDisplayed()
-        writeReasons[1].assertIsDisplayed()
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        val writeReason = string(R.string.reason_needs_write_settings)
+        quickSettings.assertTextCount(writeReason, 2)
+        quickSettings.assertTextDisplayedAt(writeReason, 0)
+        quickSettings.assertTextDisplayedAt(writeReason, 1)
+        keys.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        keys.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
         val grant = nextAppIntent()
         assertEquals(Settings.ACTION_MANAGE_WRITE_SETTINGS, grant?.action)
@@ -555,39 +526,36 @@ class PanelKeyFlowTest {
     fun cyclingTheHintBarStyleOffIsPersistedAndReadBackByTheScreen() {
         val otherPage = string(R.string.common_other_page)
         openSettings()
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.onNodeWithText(otherPage).assertIsDisplayed()
+        keys.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        settings.assertTextDisplayed(otherPage)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        keys.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         awaitHintStyle(HintBarStyle.COMPACT)
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        keys.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         awaitHintStyle(HintBarStyle.OFF)
 
         // Read back through the app root's own collection of the store, on a screen
         // composed after the write: the hint bar is gone here too, so it cannot be a
         // stale Settings screen.
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText(otherPage).fetchSemanticsNodes().isEmpty()
-        }
-        composeRule.onAllNodesWithText(otherPage).assertCountEquals(0)
-        composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst()
-            .assertIsDisplayed()
+        keys.press(KeyEvent.KEYCODE_POUND)
+        settings.awaitTextCount(otherPage, count = 0, timeoutMillis = 5_000)
+        settings.assertTextCount(otherPage, 0)
+        notifications.assertFirstTextDisplayed(string(R.string.title_notifications))
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitListFocus("row_${RowIds.THEME}")
-        composeRule.onNodeWithText(otherPage).assertDoesNotExist()
+        keys.press(KeyEvent.KEYCODE_POUND)
+        navigation.awaitListFocus("row_${RowIds.THEME}")
+        settings.assertTextAbsent(otherPage)
     }
 
     @Test
     fun cyclingTheThemeIsPersistedInTheRealDataStore() {
         openSettings()
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        keys.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         awaitTheme(ThemeMode.LIGHT)
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        keys.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         awaitTheme(ThemeMode.DARK)
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        keys.press(KeyEvent.KEYCODE_DPAD_LEFT)
         awaitTheme(ThemeMode.LIGHT)
     }
 
@@ -595,24 +563,24 @@ class PanelKeyFlowTest {
     fun settingChoiceRowsAdvertiseChangeAndTheArrowsCycleTheTheme() {
         openSettings()
 
-        composeRule.onNodeWithText("←→").assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.hint_change)).assertIsDisplayed()
+        settings.assertTextDisplayed("←→")
+        settings.assertTextDisplayed(string(R.string.hint_change))
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        keys.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         awaitTheme(ThemeMode.LIGHT)
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        keys.press(KeyEvent.KEYCODE_DPAD_LEFT)
         awaitTheme(ThemeMode.SYSTEM)
 
-        repeat(2) { composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN) }
-        composeRule.onNodeWithTag("row_${RowIds.JUMP_WIFI}").assertIsSelected()
-        composeRule.onAllNodesWithText("←→").assertCountEquals(0)
+        repeat(2) { keys.press(KeyEvent.KEYCODE_DPAD_DOWN) }
+        settings.assertTagSelected("row_${RowIds.JUMP_WIFI}")
+        settings.assertTextCount("←→", 0)
     }
 
     @Test
     fun theSettingsChangeHintCyclesTheFocusedChoiceRow() {
         openSettings()
 
-        composeRule.onNodeWithText("←→").performClick()
+        settings.clickText("←→")
 
         awaitTheme(ThemeMode.LIGHT)
     }
@@ -622,9 +590,9 @@ class PanelKeyFlowTest {
         leaveSetup()
         openQuickSettings()
 
-        composeRule.onNodeWithText("50%").assertIsDisplayed()
-        composeRule.onNodeWithText("←→").performClick()
-        composeRule.onNodeWithText("60%").assertIsDisplayed()
+        quickSettings.assertTextDisplayed("50%")
+        quickSettings.clickText("←→")
+        quickSettings.assertTextDisplayed("60%")
     }
 
     // --- helpers ---------------------------------------------------------------------------------
@@ -635,19 +603,15 @@ class PanelKeyFlowTest {
         if (args.isEmpty()) context().getString(id) else context().getString(id, *args)
 
     private fun leaveSetup() {
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_BACK)
-        composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst()
-            .assertIsDisplayed()
+        navigation.leaveSetup(string(R.string.title_notifications))
     }
 
     private fun openQuickSettings() {
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_CALL)
-        composeRule.awaitListFocus("row_${RowIds.BRIGHTNESS}")
+        navigation.openQuickSettings()
     }
 
     private fun openSettings() {
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitListFocus("row_${RowIds.THEME}")
+        navigation.openSettings()
     }
 
     /**
@@ -667,14 +631,12 @@ class PanelKeyFlowTest {
 
     /** A pause/resume, which is the real trigger for `onResume`'s re-read of the grants. */
     private fun resumePanel() {
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        composeRule.waitForIdle()
+        navigation.pauseAndResume()
     }
 
     private fun seed(vararg items: NotificationItem) {
         repository.replaceAll(items.toList())
-        composeRule.waitForIdle()
+        panelActivity.waitForIdle()
     }
 
     private fun item(
@@ -703,24 +665,14 @@ class PanelKeyFlowTest {
 
     private fun nextActivityIntent(): Intent? {
         var started: Intent? = null
-        composeRule.runOnUiThread { started = nextAppStartedIntent() }
+        panelActivity.runOnUiThread { started = nextAppStartedIntent() }
         return started
     }
 
     private fun nextAppIntent(): Intent? {
         var started: Intent? = null
-        composeRule.runOnUiThread { started = nextAppStartedIntent() }
+        panelActivity.runOnUiThread { started = nextAppStartedIntent() }
         return started
-    }
-
-    /** [keyCode], returning whether the app consumed the press (inline: no shared base). */
-    private fun keyConsumed(keyCode: Int, repeatCount: Int = 0): Boolean {
-        var consumed = false
-        composeRule.runOnUiThread {
-            consumed = composeRule.activity.dispatchKey(keyCode, repeatCount)
-        }
-        composeRule.waitForIdle()
-        return consumed
     }
 
     /**
@@ -747,24 +699,9 @@ class PanelKeyFlowTest {
             seen = runBlocking { read() }
             if (seen == expected) return
             Thread.sleep(25)
-            composeRule.waitForIdle()
+            panelActivity.waitForIdle()
         }
         assertEquals("$what must reach the real DataStore", expected, seen)
-    }
-
-    /**
-     * `hardwareShortcutsEnabled` has no writer anywhere in `main/`, so reaching the
-     * flag the Activity actually consults means reaching the field itself. It is
-     * reached, not replaced: `handleKey` still runs, on the real navigator, deciding
-     * against the real screen.
-     */
-    private fun setHardwareShortcutsEnabled(enabled: Boolean) {
-        val controller = PanelActivity::class.java.getDeclaredField("controller")
-            .apply { isAccessible = true }
-            .get(composeRule.activity)
-        controller.javaClass.getDeclaredField("hardwareShortcutsEnabled")
-            .apply { isAccessible = true }
-            .setBoolean(controller, enabled)
     }
 
     private companion object {
