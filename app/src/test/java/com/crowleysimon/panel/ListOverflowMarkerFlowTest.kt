@@ -1,20 +1,9 @@
 package com.crowleysimon.panel
 
 import android.content.Context
-import android.view.KeyEvent
-import androidx.compose.ui.test.assertHasNoClickAction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.core.app.ApplicationProvider
-import com.crowleysimon.panel.panel.PanelActivity
-import com.crowleysimon.panel.settings.RowIds
-import com.crowleysimon.panel.testing.awaitListFocus
-import com.crowleysimon.panel.testing.pressHardwareKey
+import com.crowleysimon.panel.testing.robots.PanelActivityRobot
+import com.crowleysimon.panel.testing.robots.activity.ListOverflowMarkerRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -40,7 +29,9 @@ class ListOverflowMarkerFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<PanelActivity>()
+    val panel = PanelActivityRobot()
+
+    private val robot = ListOverflowMarkerRobot(panel)
 
     @Before
     fun setUp() {
@@ -54,32 +45,19 @@ class ListOverflowMarkerFlowTest {
     fun quickSettingsShowsTheOverflowMarkerUntilTheLastRow() {
         leaveSetup()
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_CALL)
-        composeRule.awaitListFocus("row_${RowIds.BRIGHTNESS}")
+        robot.openQuickSettings()
 
-        composeRule.onNodeWithTag("list_overflow")
-            .assertIsDisplayed()
-            .assertTextContains("more", substring = true)
-            .assertHasNoClickAction()
+        robot.assertOverflowMarkerIsInformational()
 
-        repeat(8) { composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN) }
-        composeRule.onNodeWithTag("row_${RowIds.VOLUME_ALARM}").assertIsSelected()
-        composeRule.onNodeWithTag("list_overflow").assertDoesNotExist()
+        robot.walkToLastQuickSettingsRow()
     }
 
     @Test
     fun aFiveRowListThatFitsNeverShowsTheOverflowMarker() {
-        composeRule.onAllNodesWithText(string(R.string.title_setup)).onFirst()
-            .assertIsDisplayed()
-        // The last of the five Setup rows is on screen, so this list really fits.
-        composeRule.onNodeWithTag("setup_row_4").assertIsDisplayed()
-
-        composeRule.onNodeWithTag("list_overflow").assertDoesNotExist()
+        robot.assertFiveRowSetupFitsWithoutMarker(string(R.string.title_setup))
     }
 
     private fun leaveSetup() {
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_BACK)
-        composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst()
-            .assertIsDisplayed()
+        robot.leaveSetup(string(R.string.title_notifications))
     }
 }

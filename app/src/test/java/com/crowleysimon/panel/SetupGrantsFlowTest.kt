@@ -1,24 +1,12 @@
 package com.crowleysimon.panel
 
-import android.content.Intent
 import android.view.KeyEvent
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.panel.key.KeyLearningState
 import com.crowleysimon.panel.panel.PanelActivity
-import com.crowleysimon.panel.settings.RowIds
 import com.crowleysimon.panel.settings.SettingsStore
-import com.crowleysimon.panel.testing.awaitListFocus
-import com.crowleysimon.panel.testing.nextStartedIntent
-import com.crowleysimon.panel.testing.pressHardwareKey
+import com.crowleysimon.panel.testing.robots.PanelActivityRobot
+import com.crowleysimon.panel.testing.robots.onboarding.SetupGrantsRobot
 import com.crowleysimon.panel.testing.setAccessibilityGranted
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -54,7 +42,9 @@ class SetupGrantsFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<PanelActivity>()
+    val composeRule = PanelActivityRobot()
+
+    private val grants = SetupGrantsRobot(composeRule)
 
     @javax.inject.Inject
     lateinit var permissionChecker: com.crowleysimon.panel.settings.PermissionChecker
@@ -81,51 +71,37 @@ class SetupGrantsFlowTest {
                 .getString(id, *args)
         }
 
-    private fun focusRow(index: Int) {
-        composeRule.awaitListFocus("setup_row_0")
-        repeat(index) { composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN) }
-        // `awaitListFocus` only proves the list is live; assert which row is
-        // selected, which is what the row-N tests depend on.
-        composeRule.onNodeWithTag("setup_row_$index").assertIsSelected()
-    }
-
-    private fun nextIntent(): Intent? {
-        var started: Intent? = null
-        composeRule.runOnUiThread { started = composeRule.activity.nextStartedIntent() }
-        return started
-    }
-
     @Test
     fun `row 1 opens the notification-listener settings`() {
-        focusRow(0)
+        grants.focusRow(0)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        grants.activateFocusedRow()
 
         assertEquals(
             android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS,
-            nextIntent()?.action,
+            grants.nextIntent()?.action,
         )
     }
 
     @Test
     fun `row 2 opens the do-not-disturb access screen`() {
-        focusRow(1)
+        grants.focusRow(1)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        grants.activateFocusedRow()
 
         assertEquals(
             android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS,
-            nextIntent()?.action,
+            grants.nextIntent()?.action,
         )
     }
 
     @Test
     fun `row 3 opens this app's write-settings page, not the list`() {
-        focusRow(2)
+        grants.focusRow(2)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        grants.activateFocusedRow()
 
-        val intent = nextIntent()
+        val intent = grants.nextIntent()
         assertEquals(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS, intent?.action)
         assertEquals(
             "package:" + ApplicationProvider
@@ -136,11 +112,11 @@ class SetupGrantsFlowTest {
 
     @Test
     fun `row 4 opens the accessibility settings`() {
-        focusRow(3)
+        grants.focusRow(3)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        grants.activateFocusedRow()
 
-        assertEquals(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS, nextIntent()?.action)
+        assertEquals(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS, grants.nextIntent()?.action)
     }
 
     @Test
@@ -186,8 +162,7 @@ class SetupGrantsFlowTest {
 
         holdEveryGrant()
         runBlocking { settingsStore.setConfiguredKeyCode(KeyEvent.KEYCODE_MENU) }
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        composeRule.waitForIdle()
+        grants.moveToCreatedAndWait()
 
         assertFalse(
             "PanelActivity must never disable its launcher component",
@@ -198,47 +173,45 @@ class SetupGrantsFlowTest {
 
     @Test
     fun `a digit activates the grant row it selects`() {
-        composeRule.awaitListFocus("setup_row_0")
+        grants.awaitInitialRow()
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_1)
+        grants.activateFirstRowByDigit()
 
-        composeRule.onNodeWithTag("setup_row_0").assertIsSelected()
+        grants.assertTagSelected("setup_row_0")
         assertEquals(
             android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS,
-            nextIntent()?.action,
+            grants.nextIntent()?.action,
         )
     }
 
     @Test
     fun `a digit starts learning on the panel-button row once accessibility is on`() {
         setAccessibilityGranted(true)
-        composeRule.activityRule.scenario.onActivity { it.recreate() }
-        composeRule.waitForIdle()
+        grants.recreateFromActivityAndWait()
 
-        composeRule.awaitListFocus("setup_row_0")
+        grants.awaitInitialRow()
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_5)
+        grants.activatePanelButtonRowByDigit()
 
-        composeRule.onNodeWithTag("setup_row_4").assertIsSelected()
+        grants.assertTagSelected("setup_row_4")
         assertTrue(KeyLearningState.learning.value)
     }
 
     @Test
     fun `the panel-button row opens accessibility without learning while it is off`() {
         setAccessibilityGranted(false)
-        composeRule.activityRule.scenario.onActivity { it.recreate() }
-        composeRule.waitForIdle()
+        grants.recreateFromActivityAndWait()
 
-        composeRule.awaitListFocus("setup_row_0")
+        grants.awaitInitialRow()
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_5)
+        grants.activatePanelButtonRowByDigit()
 
-        composeRule.onNodeWithTag("setup_row_4").assertIsSelected()
+        grants.assertTagSelected("setup_row_4")
         assertFalse(
             "learning must not start without the accessibility service",
             KeyLearningState.learning.value,
         )
-        assertEquals(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS, nextIntent()?.action)
+        assertEquals(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS, grants.nextIntent()?.action)
     }
 
     /**

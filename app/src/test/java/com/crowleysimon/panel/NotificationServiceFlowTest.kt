@@ -1,31 +1,12 @@
 package com.crowleysimon.panel
 
 import android.app.Notification
-import android.app.PendingIntent
-import android.content.Context
-import android.graphics.drawable.Icon
-import android.os.Looper
-import android.provider.Settings
-import android.service.notification.StatusBarNotification
-import android.view.KeyEvent
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.test.core.app.ApplicationProvider
-import androidx.test.core.content.pm.ApplicationInfoBuilder
-import androidx.test.core.content.pm.PackageInfoBuilder
 import com.crowleysimon.panel.di.TestNotifOps
 import com.crowleysimon.panel.notifications.ListenerNotifOps
 import com.crowleysimon.panel.notifications.NotifOps
 import com.crowleysimon.panel.notifications.NotificationListener
 import com.crowleysimon.panel.notifications.NotificationRepository
-import com.crowleysimon.panel.panel.PanelActivity
-import com.crowleysimon.panel.testing.awaitListFocus
-import com.crowleysimon.panel.testing.pressHardwareKey
+import com.crowleysimon.panel.testing.robots.notifications.NotificationServiceRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -40,11 +21,8 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.android.controller.ServiceController
 import org.robolectric.shadows.ShadowNotificationListenerService
 
 /**
@@ -72,8 +50,8 @@ import org.robolectric.shadows.ShadowNotificationListenerService
 @Config(application = HiltTestApplication::class, sdk = [34], qualifiers = "w360dp-h800dp")
 class NotificationServiceFlowTest {
 
-    // Dagger resolves the NotifOps binding when the compose rule launches the
-    // activity, which is before `@Before`, so the real ops must be selected here.
+    // Dagger resolves the NotifOps binding when the robot launches the activity,
+    // which is before @Before, so the real ops must be selected here.
     init {
         TestNotifOps.useListener = true
     }
@@ -82,7 +60,7 @@ class NotificationServiceFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<PanelActivity>()
+    val notifications = NotificationServiceRobot()
 
     @Inject
     lateinit var repository: NotificationRepository
@@ -90,206 +68,77 @@ class NotificationServiceFlowTest {
     @Inject
     lateinit var notifOps: NotifOps
 
-    private var controller: ServiceController<*>? = null
-
     @Before
     fun setUp() {
         hiltRule.inject()
+        notifications.attach(repository)
     }
 
     @After
     fun tearDown() {
-        (controller?.get() as? NotificationListener)?.onListenerDisconnected()
-        controller?.destroy()
-        controller = null
+        notifications.closeListener()
         TestNotifOps.useListener = false
     }
 
-    /** Resource preparation is intentionally off callback; pump the Robolectric looper too. */
-    private fun awaitPublication(predicate: () -> Boolean) {
-        val deadline = System.nanoTime() + PUBLICATION_TIMEOUT_NANOS
-        do {
-            composeRule.runOnUiThread {
-                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(10))
-            }
-            composeRule.waitForIdle()
-            if (predicate()) return
-            Thread.sleep(5)
-        } while (System.nanoTime() < deadline)
-        assertTrue(
-            "snapshot must match active notifications; " +
-                "active=${listener().activeNotifications.map { it.key }} " +
-                "published=${repository.items.value.map { it.key }}",
-            predicate(),
-        )
-    }
-
-    private fun context(): Context = ApplicationProvider.getApplicationContext()
-
-    /**
-     * Registers [pkg] with a label, the way an installed app appears to the
-     * package manager. Without this the manager has no entry for [pkg] and the
-     * row can only fall back to the raw package string.
-     */
-    private fun installApp(pkg: String, label: String) {
-        val app = ApplicationInfoBuilder.newBuilder().setPackageName(pkg).build()
-        app.nonLocalizedLabel = label
-        val info = PackageInfoBuilder.newBuilder()
-            .setPackageName(pkg)
-            .setApplicationInfo(app)
-            .build()
-        shadowOf(context().packageManager).installPackage(info)
-    }
-
-    private fun listener(): NotificationListener =
-        controller?.get() as? NotificationListener
-            ?: Robolectric.buildService(NotificationListener::class.java)
-                .create()
-                .also { controller = it }
-                .get() as NotificationListener
-
-    /** A real notification on the system, without telling the listener yet. */
-    private fun addActive(
-        title: String,
-        body: String = "body of $title",
-        flags: Int = 0,
-        pkg: String = CHAT,
-        smallIcon: Icon? = null,
-    ): StatusBarNotification {
-        val notification = if (smallIcon == null) {
-            Notification()
-        } else {
-            Notification.Builder(context(), "notification-service-flow-test")
-                .setSmallIcon(smallIcon)
-                .build()
-        }.apply {
-            extras.putCharSequence(Notification.EXTRA_TITLE, title)
-            extras.putCharSequence(Notification.EXTRA_TEXT, body)
-            this.flags = flags
-            contentIntent = PendingIntent.getActivity(
-                context(),
-                title.hashCode(),
-                android.content.Intent("com.crowleysimon.panel.PROBE"),
-                PendingIntent.FLAG_IMMUTABLE,
-            )
-        }
-        shadowOf(listener()).addActiveNotification(pkg, notification.hashCode(), notification)
-        return listener().activeNotifications.last()
-    }
-
-    /** The real system callback: a notification is now on screen. */
-    private fun post(
-        title: String,
-        body: String = "body of $title",
-        flags: Int = 0,
-        pkg: String = CHAT,
-        smallIcon: Icon? = null,
-    ): StatusBarNotification = addActive(title, body, flags, pkg, smallIcon)
-        .also {
-            listener().onNotificationPosted(it)
-            awaitPublication {
-                val visible = listener().activeNotifications.count { notification ->
-                    notification.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0
-                }
-                repository.items.value.size == visible
-            }
-        }
-
-    /** Waits out the undo window on the real main looper. */
-    private fun expireUndoWindow() {
-        composeRule.runOnUiThread {
-            shadowOf(Looper.getMainLooper()).idleFor(
-                java.time.Duration.ofMillis(UNDO_WINDOW_PLUS),
-            )
-        }
-        composeRule.waitForIdle()
-    }
-
-    private fun leaveSetup() {
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_BACK)
-        composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst()
-            .assertIsDisplayed()
-    }
-
-    /**
-     * The panel's gate is notification *listener* access, a `Settings.Secure`
-     * value rather than a runtime permission, and it is re-read on resume - so
-     * the grant has to be followed by a pause/resume, which is also the
-     * production refresh trigger.
-     */
-    private fun grantListenerAccess() {
-        Settings.Secure.putString(
-            context().contentResolver,
-            "enabled_notification_listeners",
-            "${context().packageName}/$INTERCEPTOR_CLASS",
-        )
-        composeRule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
-        composeRule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
-        composeRule.waitForIdle()
-    }
-
-    private fun string(id: Int, vararg args: Any): String =
-        if (args.isEmpty()) context().getString(id) else context().getString(id, *args)
-
     @Test
     fun `connecting the listener publishes what is already on screen`() {
-        leaveSetup()
-        grantListenerAccess()
+        notifications.leaveSetup()
+        notifications.grantListenerAccess()
         // The notification is up before the panel is allowed to see it.
-        addActive(ALPHA)
+        notifications.addActive(ALPHA)
         assertTrue("nothing may be shown before the service publishes", repository.items.value.isEmpty())
 
-        listener().onListenerConnected()
+        notifications.connectListener()
 
-        awaitPublication { repository.items.value.isNotEmpty() }
-        composeRule.onAllNodesWithText(ALPHA, substring = true).onFirst().assertIsDisplayed()
+        notifications.awaitPublication { repository.items.value.isNotEmpty() }
+        notifications.assertFirstTextDisplayed(ALPHA, substring = true)
     }
 
     @Test
     fun `a post republishes the whole list, not just the new notification`() {
-        leaveSetup()
-        grantListenerAccess()
-        listener().onListenerConnected()
+        notifications.leaveSetup()
+        notifications.grantListenerAccess()
+        notifications.connectListener()
 
-        post(ALPHA)
-        post(BETA)
+        notifications.post(ALPHA)
+        notifications.post(BETA)
 
-        awaitPublication { repository.items.value.size == 2 }
-        composeRule.onAllNodesWithText(ALPHA, substring = true).onFirst().assertIsDisplayed()
-        composeRule.onAllNodesWithText(BETA, substring = true).onFirst().assertIsDisplayed()
+        notifications.awaitPublication { repository.items.value.size == 2 }
+        notifications.assertFirstTextDisplayed(ALPHA, substring = true)
+        notifications.assertFirstTextDisplayed(BETA, substring = true)
     }
 
     @Test
     fun `a group summary is dropped and its children are not`() {
-        leaveSetup()
-        grantListenerAccess()
-        listener().onListenerConnected()
+        notifications.leaveSetup()
+        notifications.grantListenerAccess()
+        notifications.connectListener()
 
-        post(ALPHA)
-        post(BETA)
-        post(SUMMARY, flags = Notification.FLAG_GROUP_SUMMARY)
+        notifications.post(ALPHA)
+        notifications.post(BETA)
+        notifications.post(SUMMARY, flags = Notification.FLAG_GROUP_SUMMARY)
 
-        awaitPublication { repository.items.value.size == 2 }
+        notifications.awaitPublication { repository.items.value.size == 2 }
         // The summary would be a second, duplicate row for the same notification.
-        composeRule.onAllNodesWithText(SUMMARY).assertCountEquals(0)
-        composeRule.onAllNodesWithText(ALPHA, substring = true).onFirst().assertIsDisplayed()
+        notifications.assertTextCount(SUMMARY, 0)
+        notifications.assertFirstTextDisplayed(ALPHA, substring = true)
     }
 
     @Test
     fun `a notification row resolves its posting app's registered label and icon`() {
         val calendar = "com.google.android.calendar"
-        installApp(calendar, label = "Calendar")
-        leaveSetup()
-        grantListenerAccess()
-        listener().onListenerConnected()
+        notifications.installApp(calendar, label = "Calendar")
+        notifications.leaveSetup()
+        notifications.grantListenerAccess()
+        notifications.connectListener()
 
-        post(
+        notifications.post(
             ALPHA,
             pkg = calendar,
-            smallIcon = Icon.createWithResource(context(), android.R.drawable.ic_dialog_info),
+            smallIcon = notifications.createSmallIcon(),
         )
 
-        awaitPublication { repository.items.value.isNotEmpty() }
+        notifications.awaitPublication { repository.items.value.isNotEmpty() }
         val item = repository.items.value.single()
         assertEquals(
             "the source-app line must name the posting app, not its package id",
@@ -300,36 +149,35 @@ class NotificationServiceFlowTest {
             "the prepared row must carry the bounded posting app icon",
             item.bitmap,
         )
-        composeRule.onAllNodesWithText("Calendar").onFirst().assertIsDisplayed()
+        notifications.assertFirstTextDisplayed("Calendar")
     }
 
     @Test
     fun `a notification removed by the system is republished without it`() {
-        leaveSetup()
-        grantListenerAccess()
-        listener().onListenerConnected()
-        val alpha = post(ALPHA)
-        post(BETA)
-        awaitPublication { repository.items.value.size == 2 }
+        notifications.leaveSetup()
+        notifications.grantListenerAccess()
+        notifications.connectListener()
+        val alpha = notifications.post(ALPHA)
+        notifications.post(BETA)
+        notifications.awaitPublication { repository.items.value.size == 2 }
 
         // What the system does before it tells the service: the notification is
         // gone from the active list, then onNotificationRemoved arrives.
-        listener().cancelNotification(alpha.key)
-        listener().onNotificationRemoved(alpha)
-        awaitPublication { repository.items.value.size == 1 }
+        notifications.systemCancelAndRemove(alpha)
+        notifications.awaitPublication { repository.items.value.size == 1 }
 
         assertEquals(1, repository.items.value.size)
         assertFalse(repository.items.value.any { it.key == alpha.key })
-        composeRule.onAllNodesWithText(ALPHA).assertCountEquals(0)
-        composeRule.onAllNodesWithText(BETA, substring = true).onFirst().assertIsDisplayed()
+        notifications.assertTextCount(ALPHA, 0)
+        notifications.assertFirstTextDisplayed(BETA, substring = true)
     }
 
     @Test
     fun `resuming with the listener grant rebinds the production component`() {
         val before = ShadowNotificationListenerService.getRebindRequestCount()
-        leaveSetup()
+        notifications.leaveSetup()
 
-        grantListenerAccess()
+        notifications.grantListenerAccess()
 
         assertEquals(
             "the grant must issue a rebind for the component the manifest binds",
@@ -338,33 +186,26 @@ class NotificationServiceFlowTest {
         )
 
         // Without the grant, resuming must not ask for a rebind.
-        Settings.Secure.putString(
-            context().contentResolver,
-            "enabled_notification_listeners",
-            null,
-        )
-        composeRule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
-        composeRule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
-        composeRule.waitForIdle()
+        notifications.revokeListenerAccessAndResume()
         assertEquals(before + 1, ShadowNotificationListenerService.getRebindRequestCount())
     }
 
     @Test
     fun `the production ops reaches the bound listener for cancel, snooze and refresh`() {
-        val service = listener()
+        val service = notifications.listener()
 
         // Before a listener is connected the production ops reports failure; the
         // fake would report success here, so this pins the real binding too.
         assertFalse("cancel without a listener must fail", notifOps.cancel("missing"))
         assertFalse("snooze without a listener must fail", notifOps.snooze("missing"))
 
-        service.onListenerConnected()
+        notifications.connectListener()
         // Held by the system but never posted, so only a refresh can show it.
-        val held = addActive(ALPHA)
+        val held = notifications.addActive(ALPHA)
 
         // refresh: the production ops re-reads the listener's list into the repository.
         notifOps.refresh()
-        awaitPublication { repository.items.value.any { it.key == held.key } }
+        notifications.awaitPublication { repository.items.value.any { it.key == held.key } }
         assertTrue(
             "refresh must re-read the listener's list",
             repository.items.value.any { it.key == held.key },
@@ -386,22 +227,22 @@ class NotificationServiceFlowTest {
 
     @Test
     fun `a dismissed row is cancelled by the platform and then re-read`() {
-        leaveSetup()
-        grantListenerAccess()
-        listener().onListenerConnected()
-        post(ALPHA)
+        notifications.leaveSetup()
+        notifications.grantListenerAccess()
+        notifications.connectListener()
+        notifications.post(ALPHA)
         val key = repository.items.value.single().key
-        composeRule.awaitListFocus("notif_$key")
+        notifications.awaitNotificationFocus(key)
 
         // A notification the system holds but has not told the listener about:
         // only the post-dismiss truth check can bring it on screen, so its
         // appearance is the observable that the refresh ran.
-        addActive(BETA)
+        notifications.addActive(BETA)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
-        composeRule.onAllNodesWithText(string(R.string.notifications_undo_hint)).assertCountEquals(1)
+        notifications.dismissFocusedNotification()
+        notifications.assertUndoHintCount(1)
 
-        expireUndoWindow()
+        notifications.expireUndoWindow()
 
         // Cancelled only once the window closed without an undo, and the truth
         // check afterwards re-reads the system (spec §5.2). Robolectric's shadow
@@ -409,29 +250,29 @@ class NotificationServiceFlowTest {
         // bound service; whether the real system honoured it is not observable.
         assertTrue(
             "the dismissal must reach the listener's cancel",
-            listener().activeNotifications.none { it.key == key },
+            !notifications.isActive(key),
         )
-        composeRule.onAllNodesWithText(BETA, substring = true).onFirst().assertIsDisplayed()
-        composeRule.onAllNodesWithText(ALPHA).assertCountEquals(0)
+        notifications.assertFirstTextDisplayed(BETA, substring = true)
+        notifications.assertTextCount(ALPHA, 0)
     }
 
     @Test
     fun `an ongoing notification is snoozed before it is ever cancelled`() {
-        leaveSetup()
-        grantListenerAccess()
-        listener().onListenerConnected()
-        post(ONGOING, flags = Notification.FLAG_ONGOING_EVENT)
-        awaitPublication { repository.items.value.any { it.title == ONGOING } }
+        notifications.leaveSetup()
+        notifications.grantListenerAccess()
+        notifications.connectListener()
+        notifications.post(ONGOING, flags = Notification.FLAG_ONGOING_EVENT)
+        notifications.awaitPublication { repository.items.value.any { it.title == ONGOING } }
         val key = repository.items.value.first { it.title == ONGOING }.key
-        composeRule.awaitListFocus("notif_$key")
+        notifications.awaitNotificationFocus(key)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        notifications.dismissFocusedNotification()
         // Precondition: the press really started a dismissal. Without this the test
         // passes if LEFT does nothing at all (the shadow's list is unchanged and
         // the row is still displayed either way). The guard is the same shape as
         // the sibling cancel test above.
-        composeRule.onAllNodesWithText(string(R.string.notifications_undo_hint)).assertCountEquals(1)
-        expireUndoWindow()
+        notifications.assertUndoHintCount(1)
+        notifications.expireUndoWindow()
 
         // Snooze-first means cancel is never reached, so the system's copy is still
         // there — and the truth check brings the row back, because reality still has
@@ -440,44 +281,44 @@ class NotificationServiceFlowTest {
         // checklist.)
         assertTrue(
             "an ongoing row must be snoozed, not cancelled",
-            listener().activeNotifications.any { it.key == key },
+            notifications.isActive(key),
         )
-        composeRule.onAllNodesWithText(ONGOING, substring = true).onFirst().assertIsDisplayed()
+        notifications.assertFirstTextDisplayed(ONGOING, substring = true)
     }
 
     @Test
     fun `undoing inside the window means the platform is never asked`() {
-        leaveSetup()
-        grantListenerAccess()
-        listener().onListenerConnected()
-        post(ALPHA)
+        notifications.leaveSetup()
+        notifications.grantListenerAccess()
+        notifications.connectListener()
+        notifications.post(ALPHA)
         val key = repository.items.value.single().key
-        composeRule.awaitListFocus("notif_$key")
+        notifications.awaitNotificationFocus(key)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
-        expireUndoWindow()
+        notifications.dismissFocusedNotification()
+        notifications.undoFocusedNotification()
+        notifications.expireUndoWindow()
 
         assertTrue(
             "an undone row must never reach the system",
-            listener().activeNotifications.any { it.key == key },
+            notifications.isActive(key),
         )
-        composeRule.onAllNodesWithText(ALPHA, substring = true).onFirst().assertIsDisplayed()
+        notifications.assertFirstTextDisplayed(ALPHA, substring = true)
     }
 
     @Test
     fun disconnectClearsThePublishedRows() {
-        leaveSetup()
-        grantListenerAccess()
-        listener().onListenerConnected()
-        post(ALPHA)
-        post(BETA)
-        awaitPublication { repository.items.value.size == 2 }
+        notifications.leaveSetup()
+        notifications.grantListenerAccess()
+        notifications.connectListener()
+        notifications.post(ALPHA)
+        notifications.post(BETA)
+        notifications.awaitPublication { repository.items.value.size == 2 }
 
         // The listener unbinds (service killed, access toggled off): the system
         // can no longer be read through it, so the live rows are unverifiable.
-        listener().onListenerDisconnected()
-        composeRule.waitForIdle()
+        notifications.disconnectListener()
+        notifications.waitForIdle()
 
         // The rows were the service's reading of the system; keeping them up
         // would claim an access the panel no longer has.
@@ -485,35 +326,26 @@ class NotificationServiceFlowTest {
             "a disconnect must clear the rows it can no longer read back",
             repository.items.value.isEmpty(),
         )
-        composeRule.onAllNodesWithText(ALPHA, substring = true).assertCountEquals(0)
-        composeRule.onAllNodesWithText(BETA, substring = true).assertCountEquals(0)
-        composeRule.onAllNodesWithText(string(R.string.notifications_unavailable)).assertCountEquals(1)
+        notifications.assertUnavailableWithout(ALPHA, BETA)
     }
 
     @Test
     fun `the listener is the one ops reaches, and only while it is connected`() {
         assertNull("no listener before one is bound", NotificationListener.instance)
 
-        val service = listener()
-        service.onListenerConnected()
+        val service = notifications.listener()
+        notifications.connectListener()
         assertEquals("the connect must publish the instance", service, NotificationListener.instance)
 
         // The claim in the name: the ops the graph binds must be the production
         // type, or the instance above is only what the fake pretends to reach.
         assertTrue("the graph must bind the production ops", notifOps is ListenerNotifOps)
 
-        service.onListenerDisconnected()
+        notifications.disconnectListener()
         assertNull("a disconnect must drop the instance", NotificationListener.instance)
     }
 
     private companion object {
-        const val PUBLICATION_TIMEOUT_NANOS = 30_000_000_000L
-        const val CHAT = "com.example.chat"
-        const val INTERCEPTOR_CLASS = "com.crowleysimon.panel.key.KeyInterceptor"
-
-        /** `MAX_PENDING_DISMISS_MS` plus a margin, in ms. */
-        const val UNDO_WINDOW_PLUS = 5_500L
-
         const val ALPHA = "Alpha"
         const val BETA = "Beta"
         const val SUMMARY = "2 new messages"

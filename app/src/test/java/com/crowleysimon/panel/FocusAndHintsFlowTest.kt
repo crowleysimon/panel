@@ -1,25 +1,13 @@
 package com.crowleysimon.panel
 
 import android.content.Context
-import android.view.KeyEvent
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.panel.notifications.NotificationItem
 import com.crowleysimon.panel.notifications.NotificationRepository
-import com.crowleysimon.panel.panel.PanelActivity
 import com.crowleysimon.panel.settings.RowIds
-import com.crowleysimon.panel.testing.awaitListFocus
-import com.crowleysimon.panel.testing.pressHardwareKey
+import com.crowleysimon.panel.testing.robots.FocusAndHintsRobot
+import com.crowleysimon.panel.testing.robots.PanelActivityRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -49,7 +37,9 @@ class FocusAndHintsFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<PanelActivity>()
+    val panelActivity = PanelActivityRobot()
+
+    private val hints = FocusAndHintsRobot(panelActivity)
 
     @Inject
     lateinit var repository: NotificationRepository
@@ -66,43 +56,20 @@ class FocusAndHintsFlowTest {
 
     private fun string(id: Int): String = context().getString(id)
 
-    private fun leaveSetup() {
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_BACK)
-        composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst()
-            .assertIsDisplayed()
-        awaitGone("5 Panel button")
-    }
-
-    /** Waits for a screen that is leaving an AnimatedContent transition to finish leaving. */
-    private fun awaitGone(text: String) {
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty()
-        }
-    }
-
-    /** Waits until [text] is actually displayed, across an AnimatedContent transition. */
-    private fun awaitDisplayed(text: String) {
-        // Advance the animation clock so the AnimatedContent slide/size transform reaches
-        // its end; `waitForIdle` alone does not run the transition under Robolectric.
-        composeRule.mainClock.advanceTimeBy(2_000)
-        composeRule.waitForIdle()
-        composeRule.onAllNodesWithText(text).onFirst().assertIsDisplayed()
-    }
-
     private fun grantListenerAccess() {
         android.provider.Settings.Secure.putString(
             context().contentResolver,
             "enabled_notification_listeners",
             "${context().packageName}/$INTERCEPTOR_CLASS",
         )
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        composeRule.waitForIdle()
+        panelActivity.moveActivityTo(Lifecycle.State.CREATED)
+        panelActivity.moveActivityTo(Lifecycle.State.RESUMED)
+        panelActivity.waitForIdle()
     }
 
     private fun seed(vararg items: NotificationItem) {
         repository.replaceAll(items.toList())
-        composeRule.waitForIdle()
+        panelActivity.waitForIdle()
     }
 
     private fun item(key: String, title: String) = NotificationItem(
@@ -116,113 +83,105 @@ class FocusAndHintsFlowTest {
 
     @Test
     fun theSettingsScreenRestoresItsSelectedRowOnRevisit() {
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitListFocus("row_${RowIds.THEME}")
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.onNodeWithTag("row_${RowIds.HINT_STYLE}").assertIsSelected()
+        hints.openSettings()
+        hints.moveDown()
+        hints.assertTagSelected("row_${RowIds.HINT_STYLE}")
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)          // close
-        composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst()
-            .assertIsDisplayed()
-        awaitGone(THEME_ROW)
+        hints.closeSettingsToRoot(string(R.string.title_notifications)) // close
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)          // revisit
-        composeRule.awaitListFocus("row_${RowIds.THEME}")
+        hints.openSettings()                                            // revisit
 
-        composeRule.onNodeWithTag("row_${RowIds.HINT_STYLE}").assertIsSelected()
+        hints.assertTagSelected("row_${RowIds.HINT_STYLE}")
     }
 
     @Test
     fun theSetupScreenRestoresItsSelectedRowOnRevisit() {
-        composeRule.awaitListFocus("setup_row_0")
-        repeat(3) { composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN) }
-        composeRule.onNodeWithTag("setup_row_3").assertIsSelected()
+        hints.awaitSetup()
+        hints.moveDown(3)
+        hints.assertTagSelected("setup_row_3")
 
         // Leave Setup, come back through Settings' own "Open panel setup" row.
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitListFocus("row_${RowIds.THEME}")
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
-        awaitGone(THEME_ROW)
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitListFocus("row_${RowIds.THEME}")
-        repeat(6) { composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN) }
-        composeRule.onNodeWithTag("row_${RowIds.PANEL_SETUP}").assertIsSelected()
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.awaitListFocus("setup_row_0")
+        hints.openSettings()
+        hints.closeSettings()
+        hints.openSettings()
+        hints.moveDown(6)
+        hints.assertTagSelected("row_${RowIds.PANEL_SETUP}")
+        hints.pressOk()
+        hints.awaitSetup()
 
-        composeRule.onNodeWithTag("setup_row_3").assertIsSelected()
+        hints.assertTagSelected("setup_row_3")
     }
 
     @Test
     fun thePanelRootHashHintOpensSettings() {
-        leaveSetup()
+        hints.leaveSetup(string(R.string.title_notifications))
 
-        composeRule.onNodeWithText("#").performClick()
+        hints.clickText("#")
 
-        awaitDisplayed("1 Theme")
+        hints.awaitDisplayed("1 Theme")
     }
 
     @Test
     fun thePanelRootCallHintFlipsLikeTheHardwareKey() {
-        leaveSetup()
+        hints.leaveSetup(string(R.string.title_notifications))
 
-        composeRule.onNodeWithText(string(R.string.key_call)).performClick()
+        hints.clickText(string(R.string.key_call))
 
-        awaitDisplayed(string(R.string.title_quick_settings))
+        hints.awaitDisplayed(string(R.string.title_quick_settings))
     }
 
     @Test
     fun thePanelRootDismissAndUndoHintsActOnTheFocusedRow() {
-        leaveSetup()
+        hints.leaveSetup(string(R.string.title_notifications))
         grantListenerAccess()
         seed(item("a", ALPHA))
-        composeRule.awaitListFocus("notif_a")
+        hints.awaitNotificationFocus("a")
 
-        composeRule.onNodeWithText("←").performClick()
+        hints.clickText("←")
         assertEquals(setOf("a"), repository.pendingDismissals.value)
 
-        composeRule.onNodeWithText("→").performClick()
+        hints.clickText("→")
         assertEquals(emptySet<String>(), repository.pendingDismissals.value)
     }
 
     @Test
     fun notificationsHintsOnlyOfferUndoWhileADismissalIsPending() {
-        leaveSetup()
+        hints.leaveSetup(string(R.string.title_notifications))
         grantListenerAccess()
         seed(item("a", ALPHA))
-        composeRule.awaitListFocus("notif_a")
+        hints.awaitNotificationFocus("a")
 
         val undoBanner = string(R.string.notifications_undo_hint)
         assertTrue("the banner must name the right arrow: $undoBanner", undoBanner.contains("→"))
         assertFalse("the banner must not promise tap: $undoBanner", undoBanner.contains("tap", ignoreCase = true))
         assertFalse("the banner must not promise OK: $undoBanner", undoBanner.contains("OK"))
 
-        composeRule.onNodeWithText(string(R.string.hint_dismiss)).assertIsDisplayed()
-        composeRule.onAllNodesWithText(string(R.string.hint_undo)).assertCountEquals(0)
+        hints.assertTextDisplayed(string(R.string.hint_dismiss))
+        hints.assertTextCount(string(R.string.hint_undo), 0)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        hints.dismissFocusedNotification()
         assertEquals(setOf("a"), repository.pendingDismissals.value)
 
-        composeRule.onAllNodesWithText(undoBanner).assertCountEquals(1)
-        composeRule.onNodeWithText(string(R.string.hint_undo)).assertIsDisplayed()
-        composeRule.onAllNodesWithText(string(R.string.hint_dismiss)).assertCountEquals(0)
+        hints.assertTextCount(undoBanner, 1)
+        hints.assertTextDisplayed(string(R.string.hint_undo))
+        hints.assertTextCount(string(R.string.hint_dismiss), 0)
     }
 
     @Test
     fun undoHintDisappearsWhenFocusLeavesThePendingNotification() {
-        leaveSetup()
+        hints.leaveSetup(string(R.string.title_notifications))
         grantListenerAccess()
         seed(item("a", ALPHA), item("b", "Beta"))
-        composeRule.awaitListFocus("notif_a")
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        hints.awaitNotificationFocus("a")
+        hints.dismissFocusedNotification()
         assertEquals(setOf("a"), repository.pendingDismissals.value)
-        composeRule.onNodeWithText(string(R.string.hint_undo)).assertIsDisplayed()
+        hints.assertTextDisplayed(string(R.string.hint_undo))
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        hints.moveDown()
 
-        composeRule.onNodeWithTag("notif_b").assertIsSelected()
-        composeRule.onAllNodesWithText(string(R.string.hint_undo)).assertCountEquals(0)
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        hints.assertTagSelected("notif_b")
+        hints.assertTextCount(string(R.string.hint_undo), 0)
+        hints.undoFocusedNotification()
         assertEquals(
             "Right on a non-pending row must not undo another row's dismissal",
             setOf("a"),
@@ -232,59 +191,43 @@ class FocusAndHintsFlowTest {
 
     @Test
     fun theSetupCallHintFlipsLikeTheHardwareKey() {
-        composeRule.onAllNodesWithText(string(R.string.title_setup)).onFirst().assertIsDisplayed()
+        hints.assertSetupTitleDisplayed(string(R.string.title_setup))
 
-        composeRule.onNodeWithText(string(R.string.key_call)).performClick()
+        hints.clickText(string(R.string.key_call))
 
-        awaitDisplayed(string(R.string.title_quick_settings))
+        hints.awaitDisplayed(string(R.string.title_quick_settings))
     }
 
     @Test
     fun theSettingsHintsActLikeTheirKeys() {
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitListFocus("row_${RowIds.THEME}")
+        hints.openSettings()
 
-        composeRule.onNodeWithText(string(R.string.key_call)).performClick()
+        hints.clickText(string(R.string.key_call))
 
         // Call pops the push and flips the root page.
-        awaitDisplayed(string(R.string.title_quick_settings))
+        hints.awaitDisplayed(string(R.string.title_quick_settings))
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitListFocus("row_${RowIds.THEME}")
+        hints.openSettings()
 
-        composeRule.onNodeWithText("#").performClick()
-        awaitGone(THEME_ROW)
+        hints.clickText("#")
+        hints.awaitGone(THEME_ROW)
 
         // `#` closes Settings and leaves the root on the page it was on: Quick settings.
-        awaitDisplayed(string(R.string.title_quick_settings))
-        composeRule.onNodeWithText("1 Theme").assertDoesNotExist()
+        hints.awaitDisplayed(string(R.string.title_quick_settings))
+        hints.assertTextAbsent("1 Theme")
     }
 
     @Test
     fun theHintBarIsPinnedToTheBottomOnTheRootPage() {
         // The root page is the panel the app lives on; the pushed screens' transition
         // geometry is recorded on the device checklist instead (see the inventory).
-        leaveSetup()
-        assertHintBarPinned(string(R.string.common_settings))
-    }
-
-    /** The §1 height contract: the bar's bottom sits within a bar's padding of the root's. */
-    private fun assertHintBarPinned(label: String) {
-        val rootBottom = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.bottom
-        val hintBottom = composeRule.onNodeWithText(label).fetchSemanticsNode().boundsInRoot.bottom
-        val gap = rootBottom - hintBottom
-        assertTrue(
-            "the hint bar must be pinned to the bottom (gap was $gap, root bottom $rootBottom)",
-            gap in 0f..MAX_HINT_GAP_PX,
-        )
+        hints.leaveSetup(string(R.string.title_notifications))
+        hints.assertHintBarPinned(string(R.string.common_settings))
     }
 
     private companion object {
         const val INTERCEPTOR_CLASS = "com.crowleysimon.panel.key.KeyInterceptor"
         const val ALPHA = "Alpha"
         const val THEME_ROW = "1 Theme"
-
-        /** One bar padding plus text descent, in px at the default test density. */
-        const val MAX_HINT_GAP_PX = 24f
     }
 }

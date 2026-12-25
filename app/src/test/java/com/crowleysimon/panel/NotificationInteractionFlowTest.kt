@@ -1,31 +1,7 @@
 package com.crowleysimon.panel
 
-import android.app.PendingIntent
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
-import android.view.KeyEvent
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.swipeLeft
-import androidx.lifecycle.Lifecycle
-import androidx.test.core.app.ApplicationProvider
-import com.crowleysimon.panel.notifications.NotificationItem
 import com.crowleysimon.panel.notifications.NotificationRepository
-import com.crowleysimon.panel.panel.PanelActivity
-import com.crowleysimon.panel.testing.awaitListFocus
-import com.crowleysimon.panel.testing.holdHardwareKey
-import com.crowleysimon.panel.testing.nextAppStartedIntent
-import com.crowleysimon.panel.testing.pressHardwareKey
+import com.crowleysimon.panel.testing.robots.notifications.NotificationInteractionRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -54,7 +30,7 @@ class NotificationInteractionFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<PanelActivity>()
+    val notifications = NotificationInteractionRobot()
 
     @Inject
     lateinit var repository: NotificationRepository
@@ -65,163 +41,120 @@ class NotificationInteractionFlowTest {
     @Before
     fun setUp() {
         hiltRule.inject()
-    }
-
-    private fun context(): Context = ApplicationProvider.getApplicationContext()
-
-    private fun string(id: Int, vararg args: Any): String =
-        if (args.isEmpty()) context().getString(id) else context().getString(id, *args)
-
-    private fun leaveSetup() {
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_BACK)
-        composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst()
-            .assertIsDisplayed()
-    }
-
-    private fun grantListenerAccess() {
-        Settings.Secure.putString(
-            context().contentResolver,
-            "enabled_notification_listeners",
-            "${context().packageName}/$INTERCEPTOR_CLASS",
-        )
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        composeRule.waitForIdle()
-    }
-
-    private fun seed(vararg items: NotificationItem) {
-        repository.replaceAll(items.toList())
-        composeRule.waitForIdle()
-    }
-
-    private fun item(
-        key: String,
-        title: String,
-        contentIntent: PendingIntent? = null,
-    ) = NotificationItem(
-        key = key,
-        appName = APP_NAME,
-        icon = null,
-        title = title,
-        body = "body of $title",
-        postTime = clock.millis(),
-        contentIntent = contentIntent,
-    )
-
-    private fun intentFor(title: String): PendingIntent = PendingIntent.getActivity(
-        context(),
-        title.hashCode(),
-        Intent("com.crowleysimon.panel.PROBE", Uri.parse("panel-probe://$title")),
-        PendingIntent.FLAG_IMMUTABLE,
-    )
-
-    private fun nextActivityIntent(): Intent? {
-        var started: Intent? = null
-        composeRule.runOnUiThread { started = nextAppStartedIntent() }
-        return started
+        notifications.attach(repository, clock)
     }
 
     @Test
     fun anEmptyRepositoryShowsTheEmptyStateOnTheRealScreen() {
-        leaveSetup()
-        grantListenerAccess()
+        notifications.leaveSetup()
+        notifications.grantListenerAccess()
 
-        composeRule.onNodeWithText(string(R.string.notifications_empty)).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.notifications_empty_hint)).assertIsDisplayed()
+        notifications.assertEmptyState()
     }
 
     @Test
     fun okOnAPendingRowUndoesInsteadOfOpening() {
-        leaveSetup()
-        grantListenerAccess()
-        seed(item("a", ALPHA, contentIntent = intentFor(ALPHA)))
-        composeRule.awaitListFocus("notif_a")
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        notifications.leaveSetup()
+        notifications.grantListenerAccess()
+        notifications.seed(
+            notifications.item("a", ALPHA, contentIntent = notifications.intentFor(ALPHA)),
+        )
+        notifications.awaitNotificationFocus("a")
+        notifications.dismissFocusedNotification()
         assertEquals(setOf("a"), repository.pendingDismissals.value)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        notifications.confirmFocusedNotification()
 
         assertEquals(emptySet<String>(), repository.pendingDismissals.value)
-        composeRule.onNodeWithText(string(R.string.notifications_undo_hint)).assertDoesNotExist()
-        composeRule.onNodeWithText("1 $ALPHA").assertIsDisplayed()
-        assertNull("undo must not open the notification", nextActivityIntent())
+        notifications.assertPendingRowRestored(ALPHA)
+        assertNull("undo must not open the notification", notifications.nextActivityIntent())
 
         // LEFT on a pending row is inert; the coordinator is idempotent, so the
         // observable is that the pending set does not change on a second LEFT.
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        notifications.dismissFocusedNotification()
         assertEquals(setOf("a"), repository.pendingDismissals.value)
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        notifications.dismissFocusedNotification()
         assertEquals(setOf("a"), repository.pendingDismissals.value)
     }
 
     @Test
     fun aDigitSelectsAndOpensTheNthNotification() {
-        leaveSetup()
-        grantListenerAccess()
-        seed(
-            item("a", ALPHA, contentIntent = intentFor(ALPHA)),
-            item("b", BETA, contentIntent = intentFor(BETA)),
+        notifications.leaveSetup()
+        notifications.grantListenerAccess()
+        notifications.seed(
+            notifications.item("a", ALPHA, contentIntent = notifications.intentFor(ALPHA)),
+            notifications.item("b", BETA, contentIntent = notifications.intentFor(BETA)),
         )
-        composeRule.awaitListFocus("notif_a")
+        notifications.awaitNotificationFocus("a")
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_2)
+        notifications.selectDigit(2)
 
-        composeRule.onNodeWithTag("notif_b").assertIsSelected()
-        assertEquals(uriFor(BETA), nextActivityIntent()?.data)
-        assertNull(nextActivityIntent())
+        notifications.assertNotificationSelected("b")
+        assertEquals(notifications.uriFor(BETA), notifications.nextActivityIntent()?.data)
+        assertNull(notifications.nextActivityIntent())
     }
 
     @Test
     fun aHeldDigitOpensTheNotificationOnce() {
-        leaveSetup()
-        grantListenerAccess()
-        seed(
-            item("a", ALPHA, contentIntent = intentFor(ALPHA)),
-            item("b", BETA, contentIntent = intentFor(BETA)),
+        notifications.leaveSetup()
+        notifications.grantListenerAccess()
+        notifications.seed(
+            notifications.item("a", ALPHA, contentIntent = notifications.intentFor(ALPHA)),
+            notifications.item("b", BETA, contentIntent = notifications.intentFor(BETA)),
         )
-        composeRule.awaitListFocus("notif_a")
+        notifications.awaitNotificationFocus("a")
 
-        composeRule.holdHardwareKey(KeyEvent.KEYCODE_2, repeats = 3)
+        notifications.holdDigit(2, repeats = 3)
 
-        assertEquals(uriFor(BETA), nextActivityIntent()?.data)
-        assertNull("a held digit must not re-open the row", nextActivityIntent())
+        assertEquals(notifications.uriFor(BETA), notifications.nextActivityIntent()?.data)
+        assertNull("a held digit must not re-open the row", notifications.nextActivityIntent())
     }
 
     @Test
     fun aShrinkingListClampsTheSelectionToTheLastRow() {
-        leaveSetup()
-        grantListenerAccess()
-        seed(
-            item("a", ALPHA, contentIntent = intentFor(ALPHA)),
-            item("b", BETA, contentIntent = intentFor(BETA)),
+        notifications.leaveSetup()
+        notifications.grantListenerAccess()
+        notifications.seed(
+            notifications.item("a", ALPHA, contentIntent = notifications.intentFor(ALPHA)),
+            notifications.item("b", BETA, contentIntent = notifications.intentFor(BETA)),
         )
-        composeRule.awaitListFocus("notif_a")
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.onNodeWithTag("notif_b").assertIsSelected()
+        notifications.awaitNotificationFocus("a")
+        notifications.selectNextNotification()
+        notifications.assertNotificationSelected("b")
 
-        seed(item("a", ALPHA, contentIntent = intentFor(ALPHA)))
+        notifications.seed(
+            notifications.item("a", ALPHA, contentIntent = notifications.intentFor(ALPHA)),
+        )
 
-        composeRule.onNodeWithTag("notif_a").assertIsSelected()
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
-        assertEquals("the clamped selection must still open row one", uriFor(ALPHA), nextActivityIntent()?.data)
+        notifications.assertNotificationSelected("a")
+        notifications.confirmFocusedNotification()
+        assertEquals(
+            "the clamped selection must still open row one",
+            notifications.uriFor(ALPHA),
+            notifications.nextActivityIntent()?.data,
+        )
     }
 
     @Test
     fun anInsertionAtTheTopKeepsTheFocusedNotification() {
-        leaveSetup()
-        grantListenerAccess()
-        seed(item("a", ALPHA), item("b", BETA))
-        composeRule.awaitListFocus("notif_a")
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.onNodeWithTag("notif_b").assertIsSelected()
+        notifications.leaveSetup()
+        notifications.grantListenerAccess()
+        notifications.seed(notifications.item("a", ALPHA), notifications.item("b", BETA))
+        notifications.awaitNotificationFocus("a")
+        notifications.selectNextNotification()
+        notifications.assertNotificationSelected("b")
 
         // A live arrival lands at the top and pushes both rows down. The ring
         // must stay on the notification it was on, not slide with the index.
-        seed(item("c", GAMMA), item("a", ALPHA), item("b", BETA))
+        notifications.seed(
+            notifications.item("c", GAMMA),
+            notifications.item("a", ALPHA),
+            notifications.item("b", BETA),
+        )
 
-        composeRule.onNodeWithTag("notif_c").assertIsDisplayed()
-        composeRule.onNodeWithTag("notif_b").assertIsSelected()
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        notifications.assertNotificationDisplayed("c")
+        notifications.assertNotificationSelected("b")
+        notifications.dismissFocusedNotification()
         assertEquals(
             "LEFT must dismiss the focused row, not the new one",
             setOf("b"),
@@ -231,60 +164,60 @@ class NotificationInteractionFlowTest {
 
     @Test
     fun tappingARowOpensIt() {
-        leaveSetup()
-        grantListenerAccess()
-        seed(item("a", ALPHA, contentIntent = intentFor(ALPHA)))
-        composeRule.awaitListFocus("notif_a")
+        notifications.leaveSetup()
+        notifications.grantListenerAccess()
+        notifications.seed(
+            notifications.item("a", ALPHA, contentIntent = notifications.intentFor(ALPHA)),
+        )
+        notifications.awaitNotificationFocus("a")
 
-        composeRule.onNodeWithTag("notif_a").performTouchInput { click() }
+        notifications.tapNotification("a")
 
-        assertEquals(uriFor(ALPHA), nextActivityIntent()?.data)
+        assertEquals(notifications.uriFor(ALPHA), notifications.nextActivityIntent()?.data)
     }
 
     @Test
     fun longPressingARowDismissesIt() {
-        leaveSetup()
-        grantListenerAccess()
-        seed(item("a", ALPHA))
-        composeRule.awaitListFocus("notif_a")
+        notifications.leaveSetup()
+        notifications.grantListenerAccess()
+        notifications.seed(notifications.item("a", ALPHA))
+        notifications.awaitNotificationFocus("a")
 
-        composeRule.onNodeWithTag("notif_a").performTouchInput { longClick() }
+        notifications.longPressNotification("a")
 
         assertEquals(setOf("a"), repository.pendingDismissals.value)
     }
 
     @Test
     fun swipingARowLeftDismissesIt() {
-        leaveSetup()
-        grantListenerAccess()
-        seed(item("a", ALPHA))
-        composeRule.awaitListFocus("notif_a")
+        notifications.leaveSetup()
+        notifications.grantListenerAccess()
+        notifications.seed(notifications.item("a", ALPHA))
+        notifications.awaitNotificationFocus("a")
 
-        composeRule.onNodeWithTag("notif_a").performTouchInput { swipeLeft() }
+        notifications.swipeNotificationLeft("a")
 
         assertEquals(setOf("a"), repository.pendingDismissals.value)
     }
 
     @Test
     fun tappingAPendingRowUndoesIt() {
-        leaveSetup()
-        grantListenerAccess()
-        seed(item("a", ALPHA, contentIntent = intentFor(ALPHA)))
-        composeRule.awaitListFocus("notif_a")
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        notifications.leaveSetup()
+        notifications.grantListenerAccess()
+        notifications.seed(
+            notifications.item("a", ALPHA, contentIntent = notifications.intentFor(ALPHA)),
+        )
+        notifications.awaitNotificationFocus("a")
+        notifications.dismissFocusedNotification()
         assertEquals(setOf("a"), repository.pendingDismissals.value)
 
-        composeRule.onNodeWithTag("notif_a").performTouchInput { click() }
+        notifications.tapNotification("a")
 
         assertEquals(emptySet<String>(), repository.pendingDismissals.value)
-        assertNull(nextActivityIntent())
+        assertNull(notifications.nextActivityIntent())
     }
 
-    private fun uriFor(title: String) = Uri.parse("panel-probe://$title")
-
     private companion object {
-        const val INTERCEPTOR_CLASS = "com.crowleysimon.panel.key.KeyInterceptor"
-        const val APP_NAME = "ProbeApp"
         const val ALPHA = "Alpha"
         const val BETA = "Beta"
         const val GAMMA = "Gamma"

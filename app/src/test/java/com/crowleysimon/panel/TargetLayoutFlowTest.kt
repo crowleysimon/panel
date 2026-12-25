@@ -1,22 +1,11 @@
 package com.crowleysimon.panel
 
-import android.view.KeyEvent
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import com.crowleysimon.panel.panel.PanelActivity
 import com.crowleysimon.panel.settings.RowIds
-import com.crowleysimon.panel.testing.awaitListFocus
-import com.crowleysimon.panel.testing.pressHardwareKey
+import com.crowleysimon.panel.testing.robots.PanelActivityRobot
+import com.crowleysimon.panel.testing.robots.layouts.TargetLayoutRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -45,7 +34,9 @@ class TargetLayoutFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<PanelActivity>()
+    val panel = PanelActivityRobot()
+
+    private val robot = TargetLayoutRobot(panel)
 
     @Before
     fun setUp() {
@@ -58,41 +49,24 @@ class TargetLayoutFlowTest {
 
     @Test
     fun theQuickSettingsWalkWorksAtTheTargetWidth() {
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_BACK)
-        composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst()
-            .assertIsDisplayed()
+        robot.leaveSetup(string(R.string.title_notifications))
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_CALL)
-        composeRule.awaitListFocus("row_${RowIds.BRIGHTNESS}")
+        robot.openQuickSettings()
 
-        // Walking all nine: the selected row is scrolled into view and its label
-        // renders without being clipped away.
-        ORDER.forEachIndexed { index, rowId ->
-            composeRule.onNodeWithTag("row_$rowId").assertIsSelected()
-            composeRule.onNodeWithText(LABELS[index]).assertIsDisplayed()
-            if (index < ORDER.lastIndex) {
-                composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-            }
-        }
+        robot.walkQuickSettings(ORDER, LABELS)
 
-        // The contextual change hint wraps the bar onto two rows at this
-        // width, so measure the bottom row's global hint rather than Call.
-        composeRule.onNodeWithText(string(R.string.common_other_page)).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.hint_change)).assertIsDisplayed()
-        val rootBottom = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.bottom
-        val hintBottom = composeRule.onNodeWithText(string(R.string.common_settings))
-            .fetchSemanticsNode().boundsInRoot.bottom
-        val gap = rootBottom - hintBottom
-        assertTrue("the hint bar must stay pinned (gap was $gap)", gap in 0f..MAX_HINT_GAP_PX)
+        robot.assertContextualHintBarPinned(
+            string(R.string.common_other_page),
+            string(R.string.hint_change),
+            string(R.string.common_settings),
+        )
 
         // ...and the slider value beside its label renders.
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_1)
-        composeRule.onNodeWithText("50%").assertIsDisplayed()
+        robot.selectBrightnessWithNumberKey()
+        robot.assertBrightnessValueDisplayed()
     }
 
     private companion object {
-        const val MAX_HINT_GAP_PX = 32f
-
         val ORDER = listOf(
             RowIds.BRIGHTNESS,
             RowIds.ROTATE,

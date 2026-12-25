@@ -1,19 +1,8 @@
 package com.crowleysimon.panel.ui
 
 import android.content.Context
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.pressKey
-import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.panel.R
 import com.crowleysimon.panel.key.KeyLearningState
 import com.crowleysimon.panel.notifications.NotificationItem
@@ -26,8 +15,8 @@ import com.crowleysimon.panel.settings.SliderRow
 import com.crowleysimon.panel.settings.ToggleRow
 import com.crowleysimon.panel.state.PanelPage
 import com.crowleysimon.panel.state.PanelUiState
-import com.crowleysimon.panel.testing.awaitListFocus
-import com.crowleysimon.panel.ui.nav.AppController
+import com.crowleysimon.panel.testing.robots.ScreenTestHarness
+import com.crowleysimon.panel.testing.robots.screen.PanelRootRobot
 import com.crowleysimon.panel.ui.nav.Navigator
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -47,9 +36,9 @@ import org.robolectric.RobolectricTestRunner
  */
 @RunWith(RobolectricTestRunner::class)
 class PanelRootTest {
-
     @get:Rule
-    val composeRule = createComposeRule()
+    val harness = ScreenTestHarness()
+    private val panelRoot = PanelRootRobot(harness)
 
     @After
     fun resetLearning() {
@@ -84,36 +73,27 @@ class PanelRootTest {
         accessGranted: Boolean = true,
         onRowAction: (RowAction) -> Unit = {},
     ): Recorder {
-        val controller = AppController(navigator) { recorder.flips++ }
-        composeRule.setContent {
-            MaterialTheme {
-                PanelRoot(
-                    navigator = navigator,
-                    controller = controller,
-                    panel = panel,
-                    now = 1_700_000_000_000L,
-                    notifications = notifications,
-                    snapshotAvailable = true,
-                    pendingKeys = pendingKeys,
-                    accessGranted = accessGranted,
-                    sections = sections,
-                    onOpenNotification = { recorder.opened += it.key },
-                    onDismissRequest = { recorder.dismissed += it.key },
-                    onUndoRequest = { recorder.undone += it.key },
-                    onRowAction = onRowAction,
-                    onSetupOutcome = {},
-                    onJump = {},
-                    onRequestNotificationAccess = { recorder.accessRequests++ },
-                )
-            }
-        }
+        panelRoot.show(
+            navigator = navigator,
+            onFlip = { recorder.flips++ },
+            panel = panel,
+            notifications = notifications,
+            pendingKeys = pendingKeys,
+            accessGranted = accessGranted,
+            sections = sections,
+            onOpen = { recorder.opened += it.key },
+            onDismiss = { recorder.dismissed += it.key },
+            onUndo = { recorder.undone += it.key },
+            onRowAction = onRowAction,
+            onGrant = { recorder.accessRequests++ },
+        )
         return recorder
     }
 
     @Test
     fun callHintFlipsLikeTheHardwareKey() {
         val recorder = root()
-        composeRule.onNodeWithText("Call").performClick()
+        panelRoot.clickText("Call")
         assertEquals(1, recorder.flips)
     }
 
@@ -139,27 +119,26 @@ class PanelRootTest {
             panel = PanelUiState(page = PanelPage.QUICK_SETTINGS, visible = true),
             sections = sections,
         )
-        composeRule.awaitListFocus("row_${RowIds.BRIGHTNESS}")
+        panelRoot.awaitListFocused("row_${RowIds.BRIGHTNESS}")
+        panelRoot.assertTextDisplayed("←→")
+        panelRoot.assertTextDisplayed("Change")
+        panelRoot.assertTextDisplayed("Call")
+        panelRoot.assertTextDisplayed("#")
 
-        composeRule.onNodeWithText("←→").assertIsDisplayed()
-        composeRule.onNodeWithText("Change").assertIsDisplayed()
-        composeRule.onNodeWithText("Call").assertIsDisplayed()
-        composeRule.onNodeWithText("#").assertIsDisplayed()
+        panelRoot.pressedKey(Key.DirectionDown)
+        panelRoot.assertTagSelected("row_${RowIds.ROTATE}")
+        panelRoot.assertTextDisplayed("Change")
 
-        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-        composeRule.onNodeWithTag("row_${RowIds.ROTATE}").assertIsSelected()
-        composeRule.onNodeWithText("Change").assertIsDisplayed()
+        panelRoot.pressedKey(Key.DirectionDown)
+        panelRoot.assertTagSelected("row_${RowIds.PROFILE}")
+        panelRoot.assertTextDisplayed("Change")
 
-        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-        composeRule.onNodeWithTag("row_${RowIds.PROFILE}").assertIsSelected()
-        composeRule.onNodeWithText("Change").assertIsDisplayed()
-
-        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-        composeRule.onNodeWithTag("row_${RowIds.JUMP_WIFI}").assertIsSelected()
-        composeRule.onNodeWithText("←→").assertDoesNotExist()
-        composeRule.onNodeWithText("Change").assertDoesNotExist()
-        composeRule.onNodeWithText("Call").assertIsDisplayed()
-        composeRule.onNodeWithText("#").assertIsDisplayed()
+        panelRoot.pressedKey(Key.DirectionDown)
+        panelRoot.assertTagSelected("row_${RowIds.JUMP_WIFI}")
+        panelRoot.assertTextAbsent("←→")
+        panelRoot.assertTextAbsent("Change")
+        panelRoot.assertTextDisplayed("Call")
+        panelRoot.assertTextDisplayed("#")
     }
 
     @Test
@@ -178,95 +157,82 @@ class PanelRootTest {
             sections = sections,
             onRowAction = { actions += it },
         )
-        composeRule.awaitListFocus("row_${RowIds.BRIGHTNESS}")
-
-        composeRule.onNodeWithText("←→").performClick()
-
+        panelRoot.awaitListFocused("row_${RowIds.BRIGHTNESS}")
+        panelRoot.clickText("←→")
         assertEquals(listOf(RowAction.Adjust(RowIds.BRIGHTNESS, 1)), actions)
     }
 
     @Test
     fun notificationsHintsFollowThePopulatedEmptyAndAccessStates() {
-        val keyOk = ApplicationProvider.getApplicationContext<Context>().getString(R.string.key_ok)
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>()
+        val keyOk = context.getString(R.string.key_ok)
         val recorder = Recorder()
         val notifications = mutableStateOf(listOf(item))
         val accessGranted = mutableStateOf(true)
         val navigator = Navigator()
-        val controller = AppController(navigator) { recorder.flips++ }
-        composeRule.setContent {
-            MaterialTheme {
-                PanelRoot(
-                    navigator = navigator,
-                    controller = controller,
-                    panel = PanelUiState(page = PanelPage.NOTIFICATIONS, visible = true),
-                    now = 1_700_000_000_000L,
-                    notifications = notifications.value,
-                    pendingKeys = emptySet(),
-                    accessGranted = accessGranted.value,
-                    sections = emptyList(),
-                    onOpenNotification = { recorder.opened += it.key },
-                    onDismissRequest = { recorder.dismissed += it.key },
-                    onUndoRequest = { recorder.undone += it.key },
-                    onRowAction = {},
-                    onSetupOutcome = {},
-                    onJump = {},
-                    onRequestNotificationAccess = { recorder.accessRequests++ },
-                )
-            }
-        }
+        panelRoot.showChangingAccess(
+            navigator = navigator,
+            onFlip = { recorder.flips++ },
+            notifications = notifications,
+            accessGranted = accessGranted,
+            onOpen = { recorder.opened += it.key },
+            onDismiss = { recorder.dismissed += it.key },
+            onUndo = { recorder.undone += it.key },
+            onGrant = { recorder.accessRequests++ },
+        )
 
         // Populated: a real row can be opened with OK and dismissed with ←.
-        composeRule.onNodeWithText("Open").assertIsDisplayed()
-        composeRule.onNodeWithText(keyOk).assertIsDisplayed()
-        composeRule.onNodeWithText("Dismiss").assertIsDisplayed()
-        composeRule.onNodeWithTag("hint-OK").performClick()
+        panelRoot.assertTextDisplayed("Open")
+        panelRoot.assertTextDisplayed(keyOk)
+        panelRoot.assertTextDisplayed("Dismiss")
+        panelRoot.clickTag("hint-OK")
         assertEquals(listOf("a"), recorder.opened)
 
         // Empty: no row exists, so neither OK Open nor Dismiss is advertised.
-        composeRule.runOnIdle { notifications.value = emptyList() }
-        composeRule.onNodeWithText("Open").assertDoesNotExist()
-        composeRule.onNodeWithText("Dismiss").assertDoesNotExist()
-        composeRule.onNodeWithTag("hint-OK").assertDoesNotExist()
+        panelRoot.runOnIdle { notifications.value = emptyList() }
+        panelRoot.assertTextAbsent("Open")
+        panelRoot.assertTextAbsent("Dismiss")
+        panelRoot.assertTagAbsent("hint-OK")
 
         // Access missing: the access row is the only row, and OK grants it.
-        composeRule.runOnIdle { accessGranted.value = false }
-        composeRule.onNodeWithText("Grant").assertIsDisplayed()
-        composeRule.onNodeWithText(keyOk).assertIsDisplayed()
-        composeRule.onNodeWithText("Open").assertDoesNotExist()
-        composeRule.onNodeWithText("Dismiss").assertDoesNotExist()
-        composeRule.onNodeWithTag("hint-OK").performClick()
+        panelRoot.runOnIdle { accessGranted.value = false }
+        panelRoot.assertTextDisplayed("Grant")
+        panelRoot.assertTextDisplayed(keyOk)
+        panelRoot.assertTextAbsent("Open")
+        panelRoot.assertTextAbsent("Dismiss")
+        panelRoot.clickTag("hint-OK")
         assertEquals(1, recorder.accessRequests)
     }
 
     @Test
     fun dismissHintDismissesTheFocusedNotification() {
         val recorder = root()
-        composeRule.onNodeWithText("←").performClick()
+        panelRoot.clickText("←")
         assertEquals(listOf("a"), recorder.dismissed)
     }
 
     @Test
     fun undoHintUndoesThePendingNotification() {
         val recorder = root(pendingKeys = setOf("a"))
-        composeRule.onNodeWithText("→").performClick()
+        panelRoot.clickText("→")
         assertEquals(listOf("a"), recorder.undone)
         // A pending row cannot be opened or dismissed again: Undo replaces both.
-        composeRule.onNodeWithText("Open").assertDoesNotExist()
-        composeRule.onNodeWithText("Dismiss").assertDoesNotExist()
+        panelRoot.assertTextAbsent("Open")
+        panelRoot.assertTextAbsent("Dismiss")
     }
 
     @Test
     fun undoHintIsHiddenWithoutPending() {
         root()
-        composeRule.onNodeWithText("→").assertDoesNotExist()
+        panelRoot.assertTextAbsent("→")
     }
 
     @Test
     fun hintTapsObeyTheLearningGateButStayVisible() {
         KeyLearningState.startLearning()
         val recorder = root()
-        composeRule.onNodeWithText("Call").assertExists()   // rendered, per the Task-3 ruling
-        composeRule.onNodeWithText("Call").performClick()
-        assertEquals(0, recorder.flips)                     // inert while learning
+        panelRoot.assertTextExists("Call")   // rendered, per the Task-3 ruling
+        panelRoot.clickText("Call")
+        assertEquals(0, recorder.flips)             // inert while learning
     }
 }

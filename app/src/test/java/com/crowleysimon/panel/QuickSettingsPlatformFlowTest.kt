@@ -9,35 +9,16 @@ import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.os.Looper
 import android.provider.Settings
-import android.view.KeyEvent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertRangeInfoEquals
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.moveTo
-import androidx.compose.ui.test.up
-import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.panel.di.TestOpsBinding
-import com.crowleysimon.panel.panel.PanelActivity
 import com.crowleysimon.panel.settings.RowIds
 import com.crowleysimon.panel.settings.SettingsController
 import com.crowleysimon.panel.settings.ToggleRow
 import com.crowleysimon.panel.settings.brightnessToSetting
 import com.crowleysimon.panel.settings.settingToBrightnessPercent
-import com.crowleysimon.panel.testing.awaitListFocus
-import com.crowleysimon.panel.testing.holdHardwareKey
 import com.crowleysimon.panel.testing.nextStartedIntent
-import com.crowleysimon.panel.testing.pressHardwareKey
+import com.crowleysimon.panel.testing.robots.PanelActivityRobot
+import com.crowleysimon.panel.testing.robots.quicksettings.QuickSettingsRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -91,7 +72,9 @@ class QuickSettingsPlatformFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<PanelActivity>()
+    val panelRule = PanelActivityRobot()
+
+    private val quickSettings = QuickSettingsRobot(panelRule)
 
     @Inject
     lateinit var settingsController: SettingsController
@@ -148,40 +131,15 @@ class QuickSettingsPlatformFlowTest {
         return raw to percent
     }
 
-    private fun leaveSetup() {
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_BACK)
-        composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst()
-            .assertIsDisplayed()
-    }
-
-    /** Opens the page and walks down to [rowId] with the real D-pad. */
-    private fun openQuickSettingsAt(rowId: String) {
-        leaveSetup()
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_CALL)
-        composeRule.awaitListFocus("row_${RowIds.BRIGHTNESS}")
-        repeat(ORDER.indexOf(rowId)) { composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN) }
-        composeRule.onNodeWithTag("row_$rowId").assertIsSelected()
-    }
-
-    /**
-     * A pause/resume, which is what re-reads the rows (`onStart` -> `SettingsController.refresh`).
-     * Needed whenever a shadow is armed after the activity started but before the flip.
-     */
-    private fun resumePanel() {
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        composeRule.waitForIdle()
-    }
-
     // --- Platform writes -------------------------------------------------------------------------
 
     @Test
     fun brightnessStepsTheRealSystemSetting() {
         setWriteSettings(allowed = true)
-        openQuickSettingsAt(RowIds.BRIGHTNESS)
-        composeRule.onNodeWithText("50%").assertIsDisplayed()
+        quickSettings.openQuickSettingsAt(RowIds.BRIGHTNESS)
+        quickSettings.assertBrightnessPercentageDisplayed(50)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        quickSettings.increaseSelectedRow()
 
         val (raw, displayed) = expectedBrightnessAfter(10)
         assertEquals(
@@ -189,23 +147,23 @@ class QuickSettingsPlatformFlowTest {
             raw,
             settingInt(Settings.System.SCREEN_BRIGHTNESS),
         )
-        composeRule.onNodeWithText("$displayed%").assertIsDisplayed()
-        composeRule.onNodeWithText("50%").assertDoesNotExist()
+        quickSettings.assertBrightnessPercentageDisplayed(displayed)
+        quickSettings.assertBrightnessPercentageAbsent(50)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        quickSettings.decreaseSelectedRow()
         val (backRaw, backDisplayed) = expectedBrightnessAfter(10, -10)
         assertEquals(backRaw, settingInt(Settings.System.SCREEN_BRIGHTNESS))
-        composeRule.onNodeWithText("$backDisplayed%").assertIsDisplayed()
+        quickSettings.assertBrightnessPercentageDisplayed(backDisplayed)
     }
 
     @Test
     fun refusedBrightnessOpensTheRealWriteSettingsGrantAndDoesNotWrite() {
         setWriteSettings(allowed = false)
-        openQuickSettingsAt(RowIds.BRIGHTNESS)
+        quickSettings.openQuickSettingsAt(RowIds.BRIGHTNESS)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        quickSettings.increaseSelectedRow()
 
-        val grant = composeRule.activity.nextStartedIntent()
+        val grant = panelRule.activity.nextStartedIntent()
         assertEquals(Settings.ACTION_MANAGE_WRITE_SETTINGS, grant?.action)
         assertEquals("package:${context().packageName}", grant?.data?.toString())
         assertEquals(
@@ -213,15 +171,15 @@ class QuickSettingsPlatformFlowTest {
             -1,
             settingInt(Settings.System.SCREEN_BRIGHTNESS),
         )
-        composeRule.onNodeWithText("50%").assertIsDisplayed()
+        quickSettings.assertBrightnessPercentageDisplayed(50)
     }
 
     @Test
     fun autoRotateTogglesTheRealSystemSetting() {
         setWriteSettings(allowed = true)
-        openQuickSettingsAt(RowIds.ROTATE)
+        quickSettings.openQuickSettingsAt(RowIds.ROTATE)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        quickSettings.activateSelectedRow()
 
         assertEquals(
             "the toggle must reach Settings.System.ACCELEROMETER_ROTATION",
@@ -229,7 +187,7 @@ class QuickSettingsPlatformFlowTest {
             settingInt(Settings.System.ACCELEROMETER_ROTATION),
         )
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        quickSettings.activateSelectedRow()
         assertEquals(1, settingInt(Settings.System.ACCELEROMETER_ROTATION))
     }
 
@@ -237,15 +195,15 @@ class QuickSettingsPlatformFlowTest {
     fun profileCyclesTheRealRingerMode() {
         shadowOf(notificationManager()).setNotificationPolicyAccessGranted(true)
         assertEquals(AudioManager.RINGER_MODE_NORMAL, androidAudio().ringerMode)
-        openQuickSettingsAt(RowIds.PROFILE)
+        quickSettings.openQuickSettingsAt(RowIds.PROFILE)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        quickSettings.increaseSelectedRow()
         assertEquals(AudioManager.RINGER_MODE_VIBRATE, androidAudio().ringerMode)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        quickSettings.increaseSelectedRow()
         assertEquals(AudioManager.RINGER_MODE_SILENT, androidAudio().ringerMode)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        quickSettings.increaseSelectedRow()
         assertEquals("the cycle wraps", AudioManager.RINGER_MODE_NORMAL, androidAudio().ringerMode)
     }
 
@@ -260,21 +218,17 @@ class QuickSettingsPlatformFlowTest {
             RowIds.VOLUME_ALARM to AudioManager.STREAM_ALARM,
         )
         streams.forEach { (_, stream) -> audio.setStreamVolume(stream, 2, 0) }
-        leaveSetup()
-        resumePanel()
+        quickSettings.leaveSetup()
+        quickSettings.resumePanel()
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_CALL)
-        composeRule.awaitListFocus("row_${RowIds.BRIGHTNESS}")
+        quickSettings.openQuickSettings()
 
-        var walked = 0
+        var currentRow = RowIds.BRIGHTNESS
         for ((rowId, stream) in streams) {
-            repeat(ORDER.indexOf(rowId) - walked) {
-                composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-            }
-            walked = ORDER.indexOf(rowId)
-            composeRule.onNodeWithTag("row_$rowId").assertIsSelected()
+            quickSettings.walkToRow(rowId, fromRowId = currentRow)
+            currentRow = rowId
             val before = audio.getStreamVolume(stream)
-            composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+            quickSettings.increaseSelectedRow()
             assertEquals("$rowId must step up its own stream", before + 1, audio.getStreamVolume(stream))
             streams.filter { it.second != stream }.forEach { (other, otherStream) ->
                 assertEquals(
@@ -283,7 +237,7 @@ class QuickSettingsPlatformFlowTest {
                     audio.getStreamVolume(otherStream),
                 )
             }
-            composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+            quickSettings.decreaseSelectedRow()
             assertEquals(before, audio.getStreamVolume(stream))
         }
     }
@@ -291,15 +245,15 @@ class QuickSettingsPlatformFlowTest {
     @Test
     fun dndRowEnablesWhenPolicyAccessIsGranted() {
         shadowOf(notificationManager()).setNotificationPolicyAccessGranted(false)
-        leaveSetup()
-        resumePanel()
+        quickSettings.leaveSetup()
+        quickSettings.resumePanel()
         assertFalse(
             "without policy access the DND row must be disabled",
             dndRow().enabled,
         )
 
         shadowOf(notificationManager()).setNotificationPolicyAccessGranted(true)
-        resumePanel()
+        quickSettings.resumePanel()
 
         val row = dndRow()
         assertTrue("granting policy access must enable the DND row", row.enabled)
@@ -309,15 +263,13 @@ class QuickSettingsPlatformFlowTest {
     @Test
     fun dndTogglesTheRealInterruptionFilter() {
         shadowOf(notificationManager()).setNotificationPolicyAccessGranted(true)
-        leaveSetup()
-        resumePanel()
+        quickSettings.leaveSetup()
+        quickSettings.resumePanel()
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_CALL)
-        composeRule.awaitListFocus("row_${RowIds.BRIGHTNESS}")
-        repeat(ORDER.indexOf(RowIds.DND)) { composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN) }
-        composeRule.onNodeWithTag("row_${RowIds.DND}").assertIsSelected()
+        quickSettings.openQuickSettings()
+        quickSettings.walkToRow(RowIds.DND)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        quickSettings.activateSelectedRow()
 
         assertEquals(
             "the toggle must reach NotificationManager.setInterruptionFilter",
@@ -325,7 +277,7 @@ class QuickSettingsPlatformFlowTest {
             notificationManager().currentInterruptionFilter,
         )
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        quickSettings.activateSelectedRow()
         assertEquals(
             NotificationManager.INTERRUPTION_FILTER_ALL,
             notificationManager().currentInterruptionFilter,
@@ -335,15 +287,14 @@ class QuickSettingsPlatformFlowTest {
     @Test
     fun dndDigitActsOnTheRealInterruptionFilter() {
         shadowOf(notificationManager()).setNotificationPolicyAccessGranted(true)
-        leaveSetup()
-        resumePanel()
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_CALL)
-        composeRule.awaitListFocus("row_${RowIds.BRIGHTNESS}")
+        quickSettings.leaveSetup()
+        quickSettings.resumePanel()
+        quickSettings.openQuickSettings()
 
         // "5" is the Do Not Disturb row: the digit selects and activates it in one dispatch.
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_5)
+        quickSettings.pressNumberShortcut(5)
 
-        composeRule.onNodeWithTag("row_${RowIds.DND}").assertIsSelected()
+        quickSettings.assertRowSelected(RowIds.DND)
         assertEquals(
             "the digit must reach the real DND binding",
             NotificationManager.INTERRUPTION_FILTER_PRIORITY,
@@ -365,79 +316,49 @@ class QuickSettingsPlatformFlowTest {
 
     @Test
     fun fakeCameraWithoutFlashNeverActivatesTorch() {
-        leaveSetup()
+        quickSettings.leaveSetup()
         addCamera()
-        resumePanel()
-        openQuickSettingsAt(RowIds.FLASHLIGHT)
-        composeRule.onNodeWithText(string(R.string.reason_torch_unavailable)).assertIsDisplayed()
+        quickSettings.resumePanel()
+        quickSettings.openQuickSettingsAt(RowIds.FLASHLIGHT)
+        quickSettings.assertTorchUnavailableDisplayed()
 
         // A callback cannot create a flash capability absent from camera characteristics.
         cameraManager().setTorchMode("0", false)
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("3 Flashlight").assertIsDisplayed()
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        quickSettings.awaitQuickSettingsRefresh()
+        quickSettings.assertFlashlightLabelDisplayed()
+        quickSettings.activateSelectedRow()
         assertFalse(shadowOf(cameraManager()).getTorchMode("0"))
     }
 
     @Test
     fun unavailableTorchToastsAndStaysOff() {
-        openQuickSettingsAt(RowIds.FLASHLIGHT)
-        composeRule.onNodeWithText(string(R.string.reason_torch_unavailable)).assertIsDisplayed()
+        quickSettings.openQuickSettingsAt(RowIds.FLASHLIGHT)
+        quickSettings.assertTorchUnavailableDisplayed()
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        quickSettings.activateSelectedRow()
 
         assertEquals(
             string(R.string.reason_torch_unavailable),
             ShadowToast.getTextOfLatestToast(),
         )
-        composeRule.onNodeWithText("3 Flashlight").assertIsDisplayed()
+        quickSettings.assertFlashlightLabelDisplayed()
     }
 
     // --- Exact nine rows, sliders, taps and holds -------------------------------------------------
 
     @Test
     fun thereAreExactlyNineNumberedRowsAndTwoSectionHeaders() {
-        leaveSetup()
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_CALL)
-        composeRule.awaitListFocus("row_${RowIds.BRIGHTNESS}")
-        // The first of the two section headers leads the first row.
-        composeRule.onNodeWithText(string(R.string.section_display).uppercase()).assertIsDisplayed()
-
-        // Walking all nine: each row is selected and scrolled into view as it is reached,
-        // and its numbered label renders. A tenth row would be the tenth step.
-        ORDER.forEachIndexed { index, rowId ->
-            composeRule.onNodeWithTag("row_$rowId").assertIsSelected()
-            composeRule.onNodeWithText(NUMBERED_LABELS[index]).assertIsDisplayed()
-            if (rowId == RowIds.PROFILE) {
-                // The sound section header leads the profile row.
-                composeRule.onNodeWithText(string(R.string.section_sound).uppercase())
-                    .assertIsDisplayed()
-            }
-            if (index < ORDER.lastIndex) {
-                composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-            }
-        }
-
-        // A tenth row would take the next Down; the production cap means the list wraps
-        // straight back to the first row instead.
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.onNodeWithTag("row_${RowIds.BRIGHTNESS}").assertIsSelected()
-
-        // "0" is not a numbered shortcut, so it must not select anything either.
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_0)
-        composeRule.onNodeWithTag("row_${RowIds.BRIGHTNESS}").assertIsSelected()
+        quickSettings.leaveSetup()
+        quickSettings.openQuickSettings()
+        quickSettings.assertExactlyNineNumberedRowsAndTwoSectionHeaders()
     }
 
     @Test
     fun draggingTheBrightnessSliderStepsThroughTheRealWrite() {
         setWriteSettings(allowed = true)
-        openQuickSettingsAt(RowIds.BRIGHTNESS)
+        quickSettings.openQuickSettingsAt(RowIds.BRIGHTNESS)
 
-        composeRule.onNodeWithTag("slider_${RowIds.BRIGHTNESS}").performTouchInput {
-            down(center)
-            moveTo(center + Offset(width * 0.12f, 0f))
-            up()
-        }
+        quickSettings.dragBrightnessSliderOneStep()
 
         val (raw, displayed) = expectedBrightnessAfter(10)
         assertEquals(
@@ -445,14 +366,13 @@ class QuickSettingsPlatformFlowTest {
             raw,
             settingInt(Settings.System.SCREEN_BRIGHTNESS),
         )
-        composeRule.onNodeWithText("$displayed%").assertIsDisplayed()
+        quickSettings.assertBrightnessPercentageDisplayed(displayed)
     }
 
     @Test
     fun externalBrightnessChangeResyncsTheSliderThumb() {
-        openQuickSettingsAt(RowIds.BRIGHTNESS)
-        composeRule.onNodeWithTag("slider_${RowIds.BRIGHTNESS}")
-            .assertRangeInfoEquals(ProgressBarRangeInfo(50f, 0f..100f))
+        quickSettings.openQuickSettingsAt(RowIds.BRIGHTNESS)
+        quickSettings.assertBrightnessSliderValue(50f)
 
         // The production ContentObserver on SCREEN_BRIGHTNESS is the refresh trigger.
         val raw = brightnessToSetting(80)
@@ -462,12 +382,11 @@ class QuickSettingsPlatformFlowTest {
             raw,
         )
         shadowOf(Looper.getMainLooper()).idle()
-        composeRule.waitForIdle()
+        quickSettings.awaitQuickSettingsRefresh()
 
         val displayed = settingToBrightnessPercent(raw)
-        composeRule.onNodeWithText("$displayed%").assertIsDisplayed()
-        composeRule.onNodeWithTag("slider_${RowIds.BRIGHTNESS}")
-            .assertRangeInfoEquals(ProgressBarRangeInfo(displayed.toFloat(), 0f..100f))
+        quickSettings.assertBrightnessPercentageDisplayed(displayed)
+        quickSettings.assertBrightnessSliderValue(displayed.toFloat())
     }
 
     @Test
@@ -475,28 +394,25 @@ class QuickSettingsPlatformFlowTest {
         val audio = androidAudio()
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, 3, 0)
-        leaveSetup()
-        resumePanel()
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_CALL)
-        composeRule.awaitListFocus("row_${RowIds.BRIGHTNESS}")
-        repeat(ORDER.indexOf(RowIds.VOLUME_MEDIA)) {
-            composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        }
-        composeRule.onNodeWithText("3/$max").assertIsDisplayed()
+        quickSettings.leaveSetup()
+        quickSettings.resumePanel()
+        quickSettings.openQuickSettings()
+        quickSettings.walkToRow(RowIds.VOLUME_MEDIA)
+        quickSettings.assertVolumeLevelDisplayed(3, max)
 
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, 6, 0)
         context().sendBroadcast(Intent(VOLUME_CHANGED_ACTION))
         shadowOf(Looper.getMainLooper()).idle()
-        composeRule.waitForIdle()
+        quickSettings.awaitQuickSettingsRefresh()
 
-        composeRule.onNodeWithText("6/$max").assertIsDisplayed()
-        composeRule.onNodeWithText("3/$max").assertDoesNotExist()
+        quickSettings.assertVolumeLevelDisplayed(6, max)
+        quickSettings.assertVolumeLevelAbsent(3, max)
     }
 
     @Test
     fun interruptionFilterBroadcastRefreshesTheDndRow() {
         shadowOf(notificationManager()).setNotificationPolicyAccessGranted(true)
-        openQuickSettingsAt(RowIds.DND)
+        quickSettings.openQuickSettingsAt(RowIds.DND)
         assertFalse("the row must start off", dndRowChecked())
 
         notificationManager().setInterruptionFilter(
@@ -504,7 +420,7 @@ class QuickSettingsPlatformFlowTest {
         )
         context().sendBroadcast(Intent(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED))
         shadowOf(Looper.getMainLooper()).idle()
-        composeRule.waitForIdle()
+        quickSettings.awaitQuickSettingsRefresh()
 
         // The production receiver rebuilt the rows from the platform filter. The row's
         // checked state is read from the controller the activity renders, since a
@@ -520,11 +436,11 @@ class QuickSettingsPlatformFlowTest {
 
     @Test
     fun centerOnASliderOrChoiceRowDoesNothing() {
-        openQuickSettingsAt(RowIds.BRIGHTNESS)
+        quickSettings.openQuickSettingsAt(RowIds.BRIGHTNESS)
         val brightnessBefore = settingInt(Settings.System.SCREEN_BRIGHTNESS)
         val ringerBefore = androidAudio().ringerMode
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        quickSettings.activateSelectedRow()
 
         assertEquals(
             "OK on a slider must not adjust it",
@@ -532,35 +448,32 @@ class QuickSettingsPlatformFlowTest {
             settingInt(Settings.System.SCREEN_BRIGHTNESS),
         )
 
-        repeat(ORDER.indexOf(RowIds.PROFILE)) {
-            composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        }
-        composeRule.onNodeWithTag("row_${RowIds.PROFILE}").assertIsSelected()
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        quickSettings.walkToRow(RowIds.PROFILE)
+        quickSettings.activateSelectedRow()
 
         assertEquals("OK on a choice row must not cycle it", ringerBefore, androidAudio().ringerMode)
-        assertNull("neither row may start an intent", composeRule.activity.nextStartedIntent())
+        assertNull("neither row may start an intent", panelRule.activity.nextStartedIntent())
     }
 
     @Test
     fun tappingAToggleOrChoiceRowActsThroughTheRealWrite() {
         setWriteSettings(allowed = true)
-        openQuickSettingsAt(RowIds.ROTATE)
+        quickSettings.openQuickSettingsAt(RowIds.ROTATE)
 
-        composeRule.onNodeWithTag("row_${RowIds.ROTATE}").performClick()
+        quickSettings.tapRow(RowIds.ROTATE)
         assertEquals(0, settingInt(Settings.System.ACCELEROMETER_ROTATION))
 
-        composeRule.onNodeWithTag("row_${RowIds.PROFILE}").performClick()
+        quickSettings.tapRow(RowIds.PROFILE)
         assertEquals(AudioManager.RINGER_MODE_VIBRATE, androidAudio().ringerMode)
     }
 
     @Test
     fun aHeldRightStepsTheSliderOnEveryRepeat() {
         setWriteSettings(allowed = true)
-        openQuickSettingsAt(RowIds.BRIGHTNESS)
+        quickSettings.openQuickSettingsAt(RowIds.BRIGHTNESS)
 
         // Initial press plus three auto-repeats, one main-loop message each.
-        composeRule.holdHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT, repeats = 3)
+        quickSettings.holdIncrease(repeats = 3)
 
         val (raw, displayed) = expectedBrightnessAfter(10, 10, 10, 10)
         assertEquals(
@@ -568,35 +481,10 @@ class QuickSettingsPlatformFlowTest {
             raw,
             settingInt(Settings.System.SCREEN_BRIGHTNESS),
         )
-        composeRule.onNodeWithText("$displayed%").assertIsDisplayed()
+        quickSettings.assertBrightnessPercentageDisplayed(displayed)
     }
 
     private companion object {
         const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"
-
-        val ORDER = listOf(
-            RowIds.BRIGHTNESS,
-            RowIds.ROTATE,
-            RowIds.FLASHLIGHT,
-            RowIds.PROFILE,
-            RowIds.DND,
-            RowIds.VOLUME_MEDIA,
-            RowIds.VOLUME_CALL,
-            RowIds.VOLUME_NOTIFICATION,
-            RowIds.VOLUME_ALARM,
-        )
-
-        /** The nine numbered labels the page must render, in production order. */
-        val NUMBERED_LABELS = listOf(
-            "1 Brightness",
-            "2 Auto-rotate",
-            "3 Flashlight",
-            "4 Profile",
-            "5 Do Not Disturb",
-            "6 Media volume",
-            "7 Call volume",
-            "8 Notification volume",
-            "9 Alarm volume",
-        )
     }
 }

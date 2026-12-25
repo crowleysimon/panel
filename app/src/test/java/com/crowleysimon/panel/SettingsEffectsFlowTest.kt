@@ -6,25 +6,13 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
-import android.view.KeyEvent
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
-import com.crowleysimon.panel.panel.PanelActivity
+import com.crowleysimon.panel.testing.robots.PanelActivityRobot
+import com.crowleysimon.panel.testing.robots.settings.SettingsActivityRobot
 import com.crowleysimon.panel.settings.RowIds
 import com.crowleysimon.panel.settings.SettingsStore
 import com.crowleysimon.panel.settings.ThemeMode
 import com.crowleysimon.panel.testing.RecordingUiModeManagerShadow
-import com.crowleysimon.panel.testing.awaitListFocus
-import com.crowleysimon.panel.testing.nextAppStartedIntent
-import com.crowleysimon.panel.testing.pressHardwareKey
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -65,7 +53,9 @@ class SettingsEffectsFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<PanelActivity>()
+    val panelActivity = PanelActivityRobot()
+
+    private val settings = SettingsActivityRobot(panelActivity)
 
     @Inject
     lateinit var settingsStore: SettingsStore
@@ -86,34 +76,24 @@ class SettingsEffectsFlowTest {
     private fun string(id: Int): String = context().getString(id)
 
     /** Leaves Setup, opens Settings and walks to [index] of the seven production rows. */
-    private fun openSettingsAt(index: Int) {
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_BACK)
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitListFocus("row_${RowIds.THEME}")
-        repeat(index) { composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN) }
-        composeRule.onNodeWithTag("row_${SETTINGS_ORDER[index]}").assertIsSelected()
-    }
+    private fun openSettingsAt(index: Int) = settings.openSettingsAt(index, SETTINGS_ORDER)
 
-    private fun nextAppIntent(): Intent? {
-        var started: Intent? = null
-        composeRule.runOnUiThread { started = nextAppStartedIntent() }
-        return started
-    }
+    private fun nextAppIntent(): Intent? = settings.nextAppIntent()
 
     @Test
     fun cyclingTheThemeAppliesTheApplicationNightMode() {
         openSettingsAt(0)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        settings.cycleChoiceForward()
         awaitNightMode(UiModeManager.MODE_NIGHT_NO)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        settings.cycleChoiceForward()
         awaitNightMode(UiModeManager.MODE_NIGHT_YES)
 
         // Over the edge and back to the stored SYSTEM entry. AUTO must arrive as this
         // real transition; the old pre-load placeholder write is gone, and with a
         // persisted LIGHT it used to relaunch-loop the panel (0006).
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        settings.cycleChoiceForward()
         awaitNightMode(UiModeManager.MODE_NIGHT_AUTO)
     }
 
@@ -121,7 +101,7 @@ class SettingsEffectsFlowTest {
     fun theBluetoothRowStartsTheBluetoothSettingsPage() {
         openSettingsAt(3)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        settings.activateRow()
 
         assertEquals(
             android.provider.Settings.ACTION_BLUETOOTH_SETTINGS,
@@ -133,7 +113,7 @@ class SettingsEffectsFlowTest {
     fun theAirplaneRowStartsTheAirplaneSettingsPage() {
         openSettingsAt(4)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        settings.activateRow()
 
         assertEquals(
             android.provider.Settings.ACTION_AIRPLANE_MODE_SETTINGS,
@@ -145,7 +125,7 @@ class SettingsEffectsFlowTest {
     fun theBatterySaverRowStartsTheBatterySaverSettingsPage() {
         openSettingsAt(5)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        settings.activateRow()
 
         assertEquals(
             android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS,
@@ -159,25 +139,22 @@ class SettingsEffectsFlowTest {
             .checkActivities(true)
         openSettingsAt(2)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        settings.activateRow()
 
         assertEquals(string(R.string.msg_no_settings_page), ShadowToast.getTextOfLatestToast())
 
         // The failed jump clears the own-jump flag, so a later interruption drops the
         // pushed screen like any other instead of stranding the user on it.
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText(THEME_ROW).assertDoesNotExist()
-        composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst()
-            .assertIsDisplayed()
+        settings.interruptAndResume()
+        settings.assertTextAbsent(THEME_ROW)
+        settings.assertFirstTextDisplayed(string(R.string.title_notifications))
     }
 
     @Test
     fun okOnAChoiceRowDoesNothing() {
         openSettingsAt(0)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        settings.activateRow()
 
         assertNull("a choice row must not start an intent", nextAppIntent())
         // A no-op has no condition to wait for; a bounded settle is the only way to
@@ -194,7 +171,7 @@ class SettingsEffectsFlowTest {
     fun tappingAChoiceRowCyclesIt() {
         openSettingsAt(0)
 
-        composeRule.onNodeWithTag("row_${RowIds.THEME}").performClick()
+        settings.tapRow(RowIds.THEME)
 
         awaitTheme(ThemeMode.LIGHT)
     }
@@ -207,11 +184,11 @@ class SettingsEffectsFlowTest {
 
         // Theme System -> Light through the real screen, the probe's exact path (0005/0006).
         openSettingsAt(0)
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        settings.cycleChoiceForward()
         awaitTheme(ThemeMode.LIGHT)
         awaitNightMode(UiModeManager.MODE_NIGHT_NO)
         // Let the modeled relaunches the change caused drain.
-        composeRule.waitForIdle()
+        settings.waitForIdle()
 
         // Everything from the first NO onwards is the persisted-LIGHT regime. If AUTO
         // appears there, every creation bounces No -> Auto -> No and the panel
@@ -250,12 +227,7 @@ class SettingsEffectsFlowTest {
 
     private fun relaunchOnce() {
         if (relaunches >= RELAUNCH_MODEL_CAP) return
-        composeRule.activityRule.scenario.onActivity { activity ->
-            if (!activity.isDestroyed) {
-                relaunches++
-                activity.recreate()
-            }
-        }
+        settings.recreateActiveActivity { relaunches++ }
     }
 
     /**
@@ -266,7 +238,7 @@ class SettingsEffectsFlowTest {
         val uiMode = context().getSystemService(UiModeManager::class.java)
         val deadline = System.nanoTime() + STORE_TIMEOUT_NANOS
         while (System.nanoTime() < deadline && shadowOf(uiMode).applicationNightMode != expected) {
-            composeRule.waitForIdle()
+            settings.waitForIdle()
             Thread.sleep(10)
         }
         assertEquals(
@@ -288,7 +260,7 @@ class SettingsEffectsFlowTest {
             seen = runBlocking { settingsStore.themeMode.first() }
             if (seen == expected) return
             Thread.sleep(25)
-            composeRule.waitForIdle()
+            settings.waitForIdle()
         }
         assertEquals("the theme must reach the real DataStore", expected, seen)
     }

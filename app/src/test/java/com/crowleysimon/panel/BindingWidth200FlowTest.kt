@@ -1,42 +1,23 @@
 package com.crowleysimon.panel
 
 import android.content.Context
-import android.provider.Settings
-import android.view.KeyEvent
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.panel.notifications.NotificationItem
 import com.crowleysimon.panel.notifications.NotificationRepository
-import com.crowleysimon.panel.panel.PanelActivity
 import com.crowleysimon.panel.settings.AudioOps
 import com.crowleysimon.panel.settings.RowIds
 import com.crowleysimon.panel.settings.SystemSettingsOps
 import com.crowleysimon.panel.settings.VolumeStream
 import com.crowleysimon.panel.testing.FakeAudioOps
 import com.crowleysimon.panel.testing.FakeSystemSettingsOps
-import com.crowleysimon.panel.testing.awaitListFocus
-import com.crowleysimon.panel.testing.pressHardwareKey
+import com.crowleysimon.panel.testing.robots.PanelActivityRobot
+import com.crowleysimon.panel.testing.robots.layouts.BindingWidth200Robot
+import com.crowleysimon.panel.testing.robots.layouts.BindingWidthRow
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import java.time.Clock
 import javax.inject.Inject
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -71,7 +52,9 @@ class BindingWidth200FlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<PanelActivity>()
+    val panel = PanelActivityRobot()
+
+    private val robot = BindingWidth200Robot(panel)
 
     @Inject
     lateinit var repository: NotificationRepository
@@ -94,36 +77,25 @@ class BindingWidth200FlowTest {
 
     private fun string(id: Int): String = context().getString(id)
 
-    /** A row a walk asserts on: its test tag, numbered label, live value, options. */
-    private data class WalkRow(
-        val id: String,
-        val label: String,
-        val value: String? = null,
-        val options: List<String> = emptyList(),
-    )
-
     private fun leaveSetup() {
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_BACK)
-        composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst()
-            .assertIsDisplayed()
+        robot.leaveSetup(string(R.string.title_notifications))
     }
 
     private fun openQuickSettings() {
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_CALL)
-        composeRule.awaitListFocus("row_${RowIds.BRIGHTNESS}")
+        robot.openQuickSettings()
     }
 
     /** The Quick settings rows exactly as `SettingsController.buildSections` orders them. */
-    private fun quickSettingRows(): List<WalkRow> {
+    private fun quickSettingRows(): List<BindingWidthRow> {
         val volumes = audio as FakeAudioOps
         val brightness = (system as FakeSystemSettingsOps).pct
         fun volumeDisplay(stream: VolumeStream) =
             "${volumes.volume(stream)}/${volumes.maxVolume(stream)}"
         return listOf(
-            WalkRow(RowIds.BRIGHTNESS, "1 ${string(R.string.row_brightness)}", "$brightness%"),
-            WalkRow(RowIds.ROTATE, "2 ${string(R.string.row_auto_rotate)}"),
-            WalkRow(RowIds.FLASHLIGHT, "3 ${string(R.string.row_flashlight)}"),
-            WalkRow(
+            BindingWidthRow(RowIds.BRIGHTNESS, "1 ${string(R.string.row_brightness)}", "$brightness%"),
+            BindingWidthRow(RowIds.ROTATE, "2 ${string(R.string.row_auto_rotate)}"),
+            BindingWidthRow(RowIds.FLASHLIGHT, "3 ${string(R.string.row_flashlight)}"),
+            BindingWidthRow(
                 RowIds.PROFILE,
                 "4 ${string(R.string.row_profile)}",
                 options = listOf(
@@ -132,23 +104,23 @@ class BindingWidth200FlowTest {
                     string(R.string.row_profile_silent),
                 ),
             ),
-            WalkRow(RowIds.DND, "5 ${string(R.string.row_dnd)}"),
-            WalkRow(
+            BindingWidthRow(RowIds.DND, "5 ${string(R.string.row_dnd)}"),
+            BindingWidthRow(
                 RowIds.VOLUME_MEDIA,
                 "6 ${string(R.string.row_volume_media)}",
                 volumeDisplay(VolumeStream.MEDIA),
             ),
-            WalkRow(
+            BindingWidthRow(
                 RowIds.VOLUME_CALL,
                 "7 ${string(R.string.row_volume_call)}",
                 volumeDisplay(VolumeStream.CALL),
             ),
-            WalkRow(
+            BindingWidthRow(
                 RowIds.VOLUME_NOTIFICATION,
                 "8 ${string(R.string.row_volume_notification)}",
                 volumeDisplay(VolumeStream.NOTIFICATION),
             ),
-            WalkRow(
+            BindingWidthRow(
                 RowIds.VOLUME_ALARM,
                 "9 ${string(R.string.row_volume_alarm)}",
                 volumeDisplay(VolumeStream.ALARM),
@@ -157,8 +129,8 @@ class BindingWidth200FlowTest {
     }
 
     /** The pushed Settings screen's rows, in `SettingsScreen` order. */
-    private fun settingsRows(): List<WalkRow> = listOf(
-        WalkRow(
+    private fun settingsRows(): List<BindingWidthRow> = listOf(
+        BindingWidthRow(
             RowIds.THEME,
             "1 ${string(R.string.row_theme)}",
             options = listOf(
@@ -167,7 +139,7 @@ class BindingWidth200FlowTest {
                 string(R.string.theme_dark),
             ),
         ),
-        WalkRow(
+        BindingWidthRow(
             RowIds.HINT_STYLE,
             "2 ${string(R.string.row_hint_bar_style)}",
             options = listOf(
@@ -176,97 +148,12 @@ class BindingWidth200FlowTest {
                 string(R.string.hint_style_off),
             ),
         ),
-        WalkRow(RowIds.JUMP_WIFI, "3 ${string(R.string.row_jump_wifi)}"),
-        WalkRow(RowIds.JUMP_BLUETOOTH, "4 ${string(R.string.row_jump_bluetooth)}"),
-        WalkRow(RowIds.JUMP_AIRPLANE, "5 ${string(R.string.row_jump_airplane)}"),
-        WalkRow(RowIds.JUMP_BATTERY, "6 ${string(R.string.row_jump_battery)}"),
-        WalkRow(RowIds.PANEL_SETUP, "7 ${string(R.string.row_open_panel_setup)}"),
+        BindingWidthRow(RowIds.JUMP_WIFI, "3 ${string(R.string.row_jump_wifi)}"),
+        BindingWidthRow(RowIds.JUMP_BLUETOOTH, "4 ${string(R.string.row_jump_bluetooth)}"),
+        BindingWidthRow(RowIds.JUMP_AIRPLANE, "5 ${string(R.string.row_jump_airplane)}"),
+        BindingWidthRow(RowIds.JUMP_BATTERY, "6 ${string(R.string.row_jump_battery)}"),
+        BindingWidthRow(RowIds.PANEL_SETUP, "7 ${string(R.string.row_open_panel_setup)}"),
     )
-
-    /**
-     * Walks the D-pad list from its first row, one real Down per step, asserting
-     * on the way that the focused row's numbered label, its live value and its
-     * option pills all render on one line. The value and options live on the
-     * focused row, so they are composed whenever the assertion runs.
-     */
-    private fun walkAssertingEachRowRenders(rows: List<WalkRow>) {
-        rows.forEachIndexed { index, row ->
-            composeRule.onNodeWithTag("row_${row.id}").assertIsSelected()
-            assertRendersOnOneLine(row.label)
-            row.value?.let { assertRendersOnOneLine(it) }
-            row.options.forEach { assertRendersOnOneLine(it) }
-            if (index < rows.lastIndex) {
-                composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-            }
-        }
-    }
-
-    /** Displayed, on exactly one line, not ellipsized or clipped — the 200 dp render contract. */
-    private fun assertRendersOnOneLine(text: String) {
-        val node = composeRule.onNodeWithText(text, useUnmergedTree = true)
-        node.assertIsDisplayed()
-        val nodeWidth = node.fetchSemanticsNode().size.width
-        val layout = node.textLayoutResult()
-        assertEquals("'$text' wrapped to ${layout.lineCount} lines at 200dp", 1, layout.lineCount)
-        assertFalse("'$text' was ellipsized at 200dp", layout.isLineEllipsized(0))
-        // The drawn line must fit the node that holds it. `TextLayoutResult.size`
-        // can be wider than the node (an autoSize layout under Clip lays the text
-        // out at its intrinsic width and lets the node clip it), so the node's
-        // own width is the boundary the line may not cross.
-        val lineRight = layout.getLineRight(0)
-        assertTrue(
-            "'$text' draws to x=$lineRight beyond its ${nodeWidth}px node at 200dp",
-            lineRight <= nodeWidth + 1f,
-        )
-    }
-
-    private fun SemanticsNodeInteraction.textLayoutResult(): TextLayoutResult {
-        var layout: TextLayoutResult? = null
-        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
-            val results = mutableListOf<TextLayoutResult>()
-            action(results)
-            layout = results.singleOrNull()
-        }
-        return checkNotNull(layout) { "the node has no text layout result" }
-    }
-
-    /** The bar's last hint must sit within its own padding of the root bottom. */
-    private fun assertHintBarPinned(lastHintText: String) {
-        val rootBottom = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.bottom
-        val hintBottom = composeRule.onNodeWithText(lastHintText).fetchSemanticsNode().boundsInRoot.bottom
-        val gap = rootBottom - hintBottom
-        assertTrue("the hint bar must stay pinned (gap was $gap)", gap in 0f..MAX_HINT_GAP_PX)
-    }
-
-    /**
-     * AnimatedContent measures its incoming screen across the slide/size
-     * transition; advance the clock to the end and wait for the page that is
-     * leaving to drop out of the semantics tree before the pushed screen's
-     * geometry is measured.
-     */
-    private fun settleTransition(leavingTitle: String) {
-        composeRule.mainClock.advanceTimeBy(2_000)
-        composeRule.waitForIdle()
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText(leavingTitle).fetchSemanticsNodes().isEmpty()
-        }
-    }
-
-    private fun grantListenerAccess() {
-        Settings.Secure.putString(
-            context().contentResolver,
-            "enabled_notification_listeners",
-            "${context().packageName}/$INTERCEPTOR_CLASS",
-        )
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        composeRule.waitForIdle()
-    }
-
-    private fun seed(vararg items: NotificationItem) {
-        repository.replaceAll(items.toList())
-        composeRule.waitForIdle()
-    }
 
     private fun item(key: String, title: String) = NotificationItem(
         key = key,
@@ -282,48 +169,47 @@ class BindingWidth200FlowTest {
         leaveSetup()
         openQuickSettings()
 
-        walkAssertingEachRowRenders(quickSettingRows())
+        robot.walkAssertingEachRowRenders(quickSettingRows())
 
-        assertHintBarPinned(string(R.string.common_settings))
+        robot.assertHintBarPinned(string(R.string.common_settings))
     }
 
     @Test
     fun theNotificationsWalkWorksAtTheBindingWidth() {
         leaveSetup()
-        grantListenerAccess()
-        seed(item("a", ALPHA), item("b", BETA))
-        composeRule.awaitListFocus("notif_a")
+        robot.grantListenerAccess(INTERCEPTOR_CLASS)
+        robot.seed(repository, item("a", ALPHA), item("b", BETA))
+        robot.awaitNotificationFocus("a")
 
-        composeRule.onNodeWithTag("notif_a").assertIsSelected()
-        assertRendersOnOneLine("1 $ALPHA")
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.onNodeWithTag("notif_b").assertIsSelected()
-        assertRendersOnOneLine("2 $BETA")
+        robot.assertNotificationSelected("a")
+        robot.assertRendersOnOneLine("1 $ALPHA")
+        robot.moveDown()
+        robot.assertNotificationSelected("b")
+        robot.assertRendersOnOneLine("2 $BETA")
 
         // At the binding width the bar stacks one hint per row; every hint that
         // applies to the focused row must still be on screen, not squeezed off it...
-        listOf(
-            R.string.hint_dismiss,
-            R.string.key_call,
-            R.string.common_settings,
-        ).forEach { composeRule.onNodeWithText(string(it)).assertIsDisplayed() }
-        composeRule.onNodeWithText(string(R.string.hint_undo)).assertDoesNotExist()
+        robot.assertNotificationHintsDisplayed(
+            string(R.string.hint_dismiss),
+            string(R.string.key_call),
+            string(R.string.common_settings),
+        )
+        robot.assertUndoHintAbsent(string(R.string.hint_undo))
 
         // ...and pinned to the bottom.
-        assertHintBarPinned(string(R.string.common_settings))
+        robot.assertHintBarPinned(string(R.string.common_settings))
     }
 
     @Test
     fun thePushedSettingsWalkWorksAtTheBindingWidth() {
         leaveSetup()
         openQuickSettings()
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitListFocus("row_${RowIds.THEME}")
-        settleTransition(string(R.string.title_quick_settings))
+        robot.openSettings()
+        robot.settleTransition(string(R.string.title_quick_settings))
 
-        walkAssertingEachRowRenders(settingsRows())
+        robot.walkAssertingEachRowRenders(settingsRows())
 
-        assertHintBarPinned(string(R.string.common_close))
+        robot.assertHintBarPinned(string(R.string.common_close))
     }
 
     /**
@@ -337,20 +223,11 @@ class BindingWidth200FlowTest {
     @Config(qualifiers = "w360dp-h800dp")
     fun theChoicePillsKeepTheirDesignedPaddingAtTheWiderFamilyWidths() {
         leaveSetup()
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitListFocus("row_${RowIds.THEME}")
+        robot.openSettings()
 
-        val system = composeRule.onNodeWithText(string(R.string.theme_system), useUnmergedTree = true)
-            .getUnclippedBoundsInRoot()
-        val light = composeRule.onNodeWithText(string(R.string.theme_light), useUnmergedTree = true)
-            .getUnclippedBoundsInRoot()
-        val gap = (light.left - system.right).value
-
-        assertTrue(
-            "option pills kept only ${gap}dp between labels at 360dp; " +
-                "the kit's 12dp padding gives 32dp and the binding-width " +
-                "tightening gives 24dp",
-            gap >= 30f,
+        robot.assertChoicePillsKeepDesignedPadding(
+            string(R.string.theme_system),
+            string(R.string.theme_light),
         )
     }
 
@@ -359,8 +236,5 @@ class BindingWidth200FlowTest {
         const val APP_NAME = "ProbeApp"
         const val ALPHA = "Alpha"
         const val BETA = "Beta"
-
-        /** One bar padding plus a stacked hint row, in px at the test density (200 dp = 200 px). */
-        const val MAX_HINT_GAP_PX = 32f
     }
 }
