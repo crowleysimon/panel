@@ -16,7 +16,7 @@ import com.crowleysimon.panel.settings.FAMILY_PREFS_SNAPSHOT_NAME
 import com.crowleysimon.panel.settings.FamilyPreferencesProvider
 import com.crowleysimon.panel.settings.RowIds
 import com.crowleysimon.panel.testing.robots.PanelActivityRobot
-import com.crowleysimon.panel.testing.robots.settings.FamilyPreferencesRobot
+import com.crowleysimon.panel.testing.robots.SettingsRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -70,7 +70,7 @@ class FamilyPreferencesFlowTest {
     @get:Rule(order = 2)
     val panelActivity = PanelActivityRobot()
 
-    private val family = FamilyPreferencesRobot(panelActivity)
+    private val settings = SettingsRobot(panelActivity)
 
     private val notifiedUris = CopyOnWriteArrayList<Uri>()
     private lateinit var observer: ContentObserver
@@ -103,7 +103,7 @@ class FamilyPreferencesFlowTest {
     private fun awaitObserverDelivery(predicate: () -> Boolean) {
         val deadline = System.nanoTime() + TIMEOUT_NANOS
         do {
-            family.pumpMainLooper()
+            panelActivity.pumpMainLooper()
             if (predicate()) return
             Thread.sleep(20)
         } while (System.nanoTime() < deadline)
@@ -120,7 +120,7 @@ class FamilyPreferencesFlowTest {
         val deadline = System.nanoTime() + TIMEOUT_NANOS
         var last: FamilyPreferences? = null
         while (System.nanoTime() < deadline) {
-            family.pumpMainLooper()
+            panelActivity.pumpMainLooper()
             last = FamilyPreferencesClient.read(context())
             if (last != null && predicate(last)) return last
             Thread.sleep(20)
@@ -132,13 +132,13 @@ class FamilyPreferencesFlowTest {
 
     @Test
     fun cyclingThemeInSettingsUpdatesFamilyPreferencesProviderAndNotifiesObservers() {
-        family.openSettings()
+        settings.openSettingsViaBackDispatcher()
 
         val initial = FamilyPreferencesClient.read(context())
         assertEquals(FamilyThemeMode.SYSTEM, initial?.themeMode)
         assertEquals(FamilyHintBarStyle.DEFAULT, initial?.hintBarStyle)
 
-        family.cycleChoiceForward()
+        settings.cycleChoiceForward()
         awaitFamilyPrefs("theme LIGHT") { it.themeMode == FamilyThemeMode.LIGHT }
         awaitObserverDelivery { notifiedUris.contains(FamilyPreferencesContract.CONTENT_URI) }
         assertTrue(
@@ -147,7 +147,7 @@ class FamilyPreferencesFlowTest {
         )
 
         val notificationsAfterLight = notifiedUris.size
-        family.cycleChoiceForward()
+        settings.cycleChoiceForward()
         awaitFamilyPrefs("theme DARK") { it.themeMode == FamilyThemeMode.DARK }
         awaitObserverDelivery { notifiedUris.size > notificationsAfterLight }
         assertTrue(
@@ -155,60 +155,60 @@ class FamilyPreferencesFlowTest {
             notifiedUris.size > notificationsAfterLight,
         )
 
-        family.cycleChoiceBackward()
+        settings.cycleChoiceBackward()
         awaitFamilyPrefs("theme back to LIGHT") { it.themeMode == FamilyThemeMode.LIGHT }
     }
 
     @Test
     fun cyclingHintBarStyleInSettingsUpdatesProviderNotifiesObserversAndHidesHintBar() {
-        family.openSettings()
-        family.selectNextRow()
-        family.assertRowSelected(RowIds.HINT_STYLE)
+        settings.openSettingsViaBackDispatcher()
+        settings.selectNextRow()
+        settings.assertRowSelected(RowIds.HINT_STYLE)
 
         // Default -> Compact.
-        family.cycleChoiceForward()
+        settings.cycleChoiceForward()
         awaitFamilyPrefs("hint bar COMPACT") { it.hintBarStyle == FamilyHintBarStyle.COMPACT }
         awaitObserverDelivery { notifiedUris.contains(FamilyPreferencesContract.CONTENT_URI) }
         assertTrue(notifiedUris.contains(FamilyPreferencesContract.CONTENT_URI))
 
         // Compact -> Off: the provider publishes OFF and the in-app HintBar hides.
-        family.cycleChoiceForward()
+        settings.cycleChoiceForward()
         awaitFamilyPrefs("hint bar OFF") { it.hintBarStyle == FamilyHintBarStyle.OFF }
-        family.awaitTextAbsent(string(R.string.common_close))
-        family.assertTextAbsent(string(R.string.common_close))
+        settings.awaitHintLabelAbsent(R.string.common_close)
+        settings.assertHintLabelAbsent(R.string.common_close)
 
         // Off -> Default: wraps around and restores the HintBar.
-        family.cycleChoiceForward()
+        settings.cycleChoiceForward()
         awaitFamilyPrefs("hint bar DEFAULT") { it.hintBarStyle == FamilyHintBarStyle.DEFAULT }
-        family.awaitTextPresent(string(R.string.common_close))
-        family.assertTextDisplayed(string(R.string.common_close))
+        settings.awaitHintLabelDisplayed(R.string.common_close)
+        settings.assertHintLabelDisplayed(R.string.common_close)
     }
 
     @Test
     fun familyPreferencesRemainConsistentInProviderAcrossActivityRecreation() {
-        family.openSettings()
+        settings.openSettingsViaBackDispatcher()
 
         // Theme -> DARK (two Rights from SYSTEM).
-        family.cycleChoiceForward()
+        settings.cycleChoiceForward()
         awaitFamilyPrefs("theme LIGHT") { it.themeMode == FamilyThemeMode.LIGHT }
-        family.cycleChoiceForward()
+        settings.cycleChoiceForward()
         awaitFamilyPrefs("theme DARK") { it.themeMode == FamilyThemeMode.DARK }
 
         // Hint bar -> COMPACT (one Down, one Right).
-        family.selectNextRow()
-        family.assertRowSelected(RowIds.HINT_STYLE)
-        family.cycleChoiceForward()
+        settings.selectNextRow()
+        settings.assertRowSelected(RowIds.HINT_STYLE)
+        settings.cycleChoiceForward()
         awaitFamilyPrefs("hint bar COMPACT") { it.hintBarStyle == FamilyHintBarStyle.COMPACT }
 
         // Recreate the activity and confirm both the UI and ContentProvider stay in sync.
-        family.recreateActivity()
-        family.awaitSettingsFocus()
+        panelActivity.recreate()
+        settings.awaitSettingsFocus()
 
         val afterRecreate = FamilyPreferencesClient.read(context())
         assertEquals(FamilyThemeMode.DARK, afterRecreate?.themeMode)
         assertEquals(FamilyHintBarStyle.COMPACT, afterRecreate?.hintBarStyle)
-        family.assertTextDisplayed(string(R.string.theme_dark))
-        family.assertTextDisplayed(string(R.string.hint_style_compact))
+        settings.assertThemeValueDisplayed(R.string.theme_dark)
+        settings.assertHintBarStyleValueDisplayed(R.string.hint_style_compact)
     }
 
     private companion object {

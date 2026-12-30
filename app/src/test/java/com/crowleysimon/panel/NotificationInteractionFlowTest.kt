@@ -1,7 +1,15 @@
 package com.crowleysimon.panel
 
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
+import com.crowleysimon.panel.notifications.NotificationItem
 import com.crowleysimon.panel.notifications.NotificationRepository
-import com.crowleysimon.panel.testing.robots.notifications.NotificationInteractionRobot
+import com.crowleysimon.panel.testing.robots.NotificationsRobot
+import com.crowleysimon.panel.testing.robots.PanelActivityRobot
+import com.crowleysimon.panel.testing.robots.SetupRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -30,7 +38,10 @@ class NotificationInteractionFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val notifications = NotificationInteractionRobot()
+    val panel = PanelActivityRobot()
+
+    private val setup = SetupRobot(panel)
+    private val notifications = NotificationsRobot(panel)
 
     @Inject
     lateinit var repository: NotificationRepository
@@ -41,120 +52,141 @@ class NotificationInteractionFlowTest {
     @Before
     fun setUp() {
         hiltRule.inject()
-        notifications.attach(repository, clock)
     }
+
+    private fun context(): Context = ApplicationProvider.getApplicationContext()
+
+    private fun item(
+        key: String,
+        title: String,
+        contentIntent: PendingIntent? = null,
+    ) = NotificationItem(
+        key = key,
+        appName = APP_NAME,
+        icon = null,
+        title = title,
+        body = "body of $title",
+        postTime = clock.millis(),
+        contentIntent = contentIntent,
+    )
+
+    private fun seed(vararg items: NotificationItem) {
+        repository.replaceAll(items.toList())
+        panel.waitForIdle()
+    }
+
+    private fun uriFor(title: String): Uri = Uri.parse("panel-probe://$title")
+
+    private fun intentFor(title: String): PendingIntent = PendingIntent.getActivity(
+        context(),
+        title.hashCode(),
+        Intent("com.crowleysimon.panel.PROBE", uriFor(title)),
+        PendingIntent.FLAG_IMMUTABLE,
+    )
 
     @Test
     fun anEmptyRepositoryShowsTheEmptyStateOnTheRealScreen() {
-        notifications.leaveSetup()
+        setup.leaveSetup()
         notifications.grantListenerAccess()
 
-        notifications.assertEmptyState()
+        notifications.assertEmptyStateDisplayed()
     }
 
     @Test
     fun okOnAPendingRowUndoesInsteadOfOpening() {
-        notifications.leaveSetup()
+        setup.leaveSetup()
         notifications.grantListenerAccess()
-        notifications.seed(
-            notifications.item("a", ALPHA, contentIntent = notifications.intentFor(ALPHA)),
-        )
+        seed(item("a", ALPHA, contentIntent = intentFor(ALPHA)))
         notifications.awaitNotificationFocus("a")
-        notifications.dismissFocusedNotification()
+        notifications.dismissFocused()
         assertEquals(setOf("a"), repository.pendingDismissals.value)
 
-        notifications.confirmFocusedNotification()
+        notifications.confirmFocused()
 
         assertEquals(emptySet<String>(), repository.pendingDismissals.value)
         notifications.assertPendingRowRestored(ALPHA)
-        assertNull("undo must not open the notification", notifications.nextActivityIntent())
+        assertNull("undo must not open the notification", panel.nextAppIntent())
 
         // LEFT on a pending row is inert; the coordinator is idempotent, so the
         // observable is that the pending set does not change on a second LEFT.
-        notifications.dismissFocusedNotification()
+        notifications.dismissFocused()
         assertEquals(setOf("a"), repository.pendingDismissals.value)
-        notifications.dismissFocusedNotification()
+        notifications.dismissFocused()
         assertEquals(setOf("a"), repository.pendingDismissals.value)
     }
 
     @Test
     fun aDigitSelectsAndOpensTheNthNotification() {
-        notifications.leaveSetup()
+        setup.leaveSetup()
         notifications.grantListenerAccess()
-        notifications.seed(
-            notifications.item("a", ALPHA, contentIntent = notifications.intentFor(ALPHA)),
-            notifications.item("b", BETA, contentIntent = notifications.intentFor(BETA)),
+        seed(
+            item("a", ALPHA, contentIntent = intentFor(ALPHA)),
+            item("b", BETA, contentIntent = intentFor(BETA)),
         )
         notifications.awaitNotificationFocus("a")
 
         notifications.selectDigit(2)
 
         notifications.assertNotificationSelected("b")
-        assertEquals(notifications.uriFor(BETA), notifications.nextActivityIntent()?.data)
-        assertNull(notifications.nextActivityIntent())
+        assertEquals(uriFor(BETA), panel.nextAppIntent()?.data)
+        assertNull(panel.nextAppIntent())
     }
 
     @Test
     fun aHeldDigitOpensTheNotificationOnce() {
-        notifications.leaveSetup()
+        setup.leaveSetup()
         notifications.grantListenerAccess()
-        notifications.seed(
-            notifications.item("a", ALPHA, contentIntent = notifications.intentFor(ALPHA)),
-            notifications.item("b", BETA, contentIntent = notifications.intentFor(BETA)),
+        seed(
+            item("a", ALPHA, contentIntent = intentFor(ALPHA)),
+            item("b", BETA, contentIntent = intentFor(BETA)),
         )
         notifications.awaitNotificationFocus("a")
 
         notifications.holdDigit(2, repeats = 3)
 
-        assertEquals(notifications.uriFor(BETA), notifications.nextActivityIntent()?.data)
-        assertNull("a held digit must not re-open the row", notifications.nextActivityIntent())
+        assertEquals(uriFor(BETA), panel.nextAppIntent()?.data)
+        assertNull("a held digit must not re-open the row", panel.nextAppIntent())
     }
 
     @Test
     fun aShrinkingListClampsTheSelectionToTheLastRow() {
-        notifications.leaveSetup()
+        setup.leaveSetup()
         notifications.grantListenerAccess()
-        notifications.seed(
-            notifications.item("a", ALPHA, contentIntent = notifications.intentFor(ALPHA)),
-            notifications.item("b", BETA, contentIntent = notifications.intentFor(BETA)),
+        seed(
+            item("a", ALPHA, contentIntent = intentFor(ALPHA)),
+            item("b", BETA, contentIntent = intentFor(BETA)),
         )
         notifications.awaitNotificationFocus("a")
-        notifications.selectNextNotification()
+        notifications.selectNext()
         notifications.assertNotificationSelected("b")
 
-        notifications.seed(
-            notifications.item("a", ALPHA, contentIntent = notifications.intentFor(ALPHA)),
-        )
+        seed(item("a", ALPHA, contentIntent = intentFor(ALPHA)))
 
         notifications.assertNotificationSelected("a")
-        notifications.confirmFocusedNotification()
+        notifications.confirmFocused()
         assertEquals(
             "the clamped selection must still open row one",
-            notifications.uriFor(ALPHA),
-            notifications.nextActivityIntent()?.data,
+            uriFor(ALPHA),
+            panel.nextAppIntent()?.data,
         )
     }
 
     @Test
     fun anInsertionAtTheTopKeepsTheFocusedNotification() {
-        notifications.leaveSetup()
+        setup.leaveSetup()
         notifications.grantListenerAccess()
-        notifications.seed(notifications.item("a", ALPHA), notifications.item("b", BETA))
+        seed(item("a", ALPHA), item("b", BETA))
         notifications.awaitNotificationFocus("a")
-        notifications.selectNextNotification()
+        notifications.selectNext()
         notifications.assertNotificationSelected("b")
 
         // A live arrival lands at the top and pushes both rows down. The ring
         // must stay on the notification it was on, not slide with the index.
-        notifications.seed(
-            notifications.item("c", GAMMA),
-            notifications.item("a", ALPHA),
-            notifications.item("b", BETA),
-        )
+        seed(item("c", GAMMA), item("a", ALPHA), item("b", BETA))
 
         notifications.assertNotificationDisplayed("c")
         notifications.assertNotificationSelected("b")
-        notifications.dismissFocusedNotification()
+        notifications.dismissFocused()
         assertEquals(
             "LEFT must dismiss the focused row, not the new one",
             setOf("b"),
@@ -164,23 +196,21 @@ class NotificationInteractionFlowTest {
 
     @Test
     fun tappingARowOpensIt() {
-        notifications.leaveSetup()
+        setup.leaveSetup()
         notifications.grantListenerAccess()
-        notifications.seed(
-            notifications.item("a", ALPHA, contentIntent = notifications.intentFor(ALPHA)),
-        )
+        seed(item("a", ALPHA, contentIntent = intentFor(ALPHA)))
         notifications.awaitNotificationFocus("a")
 
         notifications.tapNotification("a")
 
-        assertEquals(notifications.uriFor(ALPHA), notifications.nextActivityIntent()?.data)
+        assertEquals(uriFor(ALPHA), panel.nextAppIntent()?.data)
     }
 
     @Test
     fun longPressingARowDismissesIt() {
-        notifications.leaveSetup()
+        setup.leaveSetup()
         notifications.grantListenerAccess()
-        notifications.seed(notifications.item("a", ALPHA))
+        seed(item("a", ALPHA))
         notifications.awaitNotificationFocus("a")
 
         notifications.longPressNotification("a")
@@ -190,9 +220,9 @@ class NotificationInteractionFlowTest {
 
     @Test
     fun swipingARowLeftDismissesIt() {
-        notifications.leaveSetup()
+        setup.leaveSetup()
         notifications.grantListenerAccess()
-        notifications.seed(notifications.item("a", ALPHA))
+        seed(item("a", ALPHA))
         notifications.awaitNotificationFocus("a")
 
         notifications.swipeNotificationLeft("a")
@@ -202,22 +232,21 @@ class NotificationInteractionFlowTest {
 
     @Test
     fun tappingAPendingRowUndoesIt() {
-        notifications.leaveSetup()
+        setup.leaveSetup()
         notifications.grantListenerAccess()
-        notifications.seed(
-            notifications.item("a", ALPHA, contentIntent = notifications.intentFor(ALPHA)),
-        )
+        seed(item("a", ALPHA, contentIntent = intentFor(ALPHA)))
         notifications.awaitNotificationFocus("a")
-        notifications.dismissFocusedNotification()
+        notifications.dismissFocused()
         assertEquals(setOf("a"), repository.pendingDismissals.value)
 
         notifications.tapNotification("a")
 
         assertEquals(emptySet<String>(), repository.pendingDismissals.value)
-        assertNull(notifications.nextActivityIntent())
+        assertNull(panel.nextAppIntent())
     }
 
     private companion object {
+        const val APP_NAME = "ProbeApp"
         const val ALPHA = "Alpha"
         const val BETA = "Beta"
         const val GAMMA = "Gamma"

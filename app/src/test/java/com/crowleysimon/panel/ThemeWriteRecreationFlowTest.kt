@@ -7,7 +7,7 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.panel.di.FamilyPrefsModule
 import com.crowleysimon.panel.testing.robots.PanelActivityRobot
-import com.crowleysimon.panel.testing.robots.settings.ThemeWriteRecreationRobot
+import com.crowleysimon.panel.testing.robots.SettingsRobot
 import com.crowleysimon.panel.settings.FamilyPreferencesSnapshot
 import com.crowleysimon.panel.settings.HintBarStyle
 import com.crowleysimon.panel.settings.SettingsStore
@@ -53,7 +53,7 @@ class ThemeWriteRecreationFlowTest {
     @get:Rule(order = 1)
     val panelActivity = PanelActivityRobot()
 
-    private val theme = ThemeWriteRecreationRobot(panelActivity)
+    private val settings = SettingsRobot(panelActivity)
 
     private val mirrorProbe = BlockingMirror()
 
@@ -78,18 +78,18 @@ class ThemeWriteRecreationFlowTest {
         RecordingUiModeManagerShadow.clear()
         RecordingUiModeManagerShadow.onApplicationNightModeChanged = {
             main.post {
-                theme.recreateActiveActivity { recreations++ }
+                panelActivity.recreateActiveActivity { recreations++ }
             }
         }
-        settingsViewModel = theme.captureSettingsViewModel()
+        settingsViewModel = settings.captureSettingsViewModel()
     }
 
     @Test
     fun `mirror failure is not lost when the activity recreates`() {
         mirrorProbe.succeed = false
         assertEquals("a test must start at its default", ThemeMode.SYSTEM, runBlocking { settingsStore.themeMode.first() })
-        theme.openTheme()
-        theme.cycleChoiceForward()
+        settings.openSettingsFromSetup()
+        settings.cycleChoiceForward()
         assertTrue("the Activity must share the in-flight write", settingsViewModel.themeWritesPending.value)
         assertEquals(
             "pending must be the theme write, not the hint write",
@@ -106,14 +106,14 @@ class ThemeWriteRecreationFlowTest {
         mirrorProbe.release.countDown()
         awaitRecreation()
 
-        theme.assertFirstTextDisplayed(context().getString(R.string.msg_family_mirror_failed))
+        settings.assertMirrorFailedMessageDisplayed()
     }
 
     @Test
     fun `successful theme applies after its mirror and recreates consistently`() {
         assertEquals("a test must start at its default", ThemeMode.SYSTEM, runBlocking { settingsStore.themeMode.first() })
-        theme.openTheme()
-        theme.cycleChoiceForward()
+        settings.openSettingsFromSetup()
+        settings.cycleChoiceForward()
         assertTrue("the Activity must share the theme write", settingsViewModel.themeWritesPending.value)
         awaitStoredLight()
         awaitMirror()
@@ -127,8 +127,8 @@ class ThemeWriteRecreationFlowTest {
             UiModeManager.MODE_NIGHT_NO,
             shadowOf(context().getSystemService(UiModeManager::class.java)).applicationNightMode,
         )
-        theme.assertRowDisplayed("theme")
-        theme.assertFirstTextDisplayed(context().getString(R.string.theme_light))
+        settings.assertRowDisplayed("theme")
+        settings.assertThemeValueDisplayed(R.string.theme_light)
         assertEquals(1, recreations)
     }
 
@@ -137,7 +137,7 @@ class ThemeWriteRecreationFlowTest {
         while (System.nanoTime() < deadline) {
             // The write actor is main-dispatched until SettingsStore switches to IO.
             // Blocking this test thread must not block that actor's first launch.
-            theme.waitForIdle()
+            panelActivity.waitForIdle()
             if (mirrorProbe.entered.await(1, TimeUnit.MILLISECONDS)) return
         }
         assertTrue(
@@ -152,7 +152,7 @@ class ThemeWriteRecreationFlowTest {
         val deadline = System.nanoTime() + 10_000_000_000L
         while (System.nanoTime() < deadline) {
             if (runBlocking { settingsStore.themeMode.first() } == ThemeMode.LIGHT) return
-            theme.waitForIdle()
+            panelActivity.waitForIdle()
             Thread.sleep(25)
         }
         error("Light must reach DataStore before its mirror completes")
@@ -161,11 +161,11 @@ class ThemeWriteRecreationFlowTest {
     private fun awaitRecreation() {
         val deadline = System.nanoTime() + 10_000_000_000L
         while (System.nanoTime() < deadline && recreations == 0) {
-            theme.waitForIdle()
+            panelActivity.waitForIdle()
             Thread.sleep(10)
         }
         assertTrue("the completed write may recreate the activity", recreations > 0)
-        theme.waitForIdle()
+        panelActivity.waitForIdle()
     }
 
     private fun context(): Context = ApplicationProvider.getApplicationContext()

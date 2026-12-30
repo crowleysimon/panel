@@ -5,7 +5,10 @@ import android.app.NotificationManager
 import android.content.Context
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
-import com.crowleysimon.panel.testing.robots.onboarding.OnboardingLaunchRobot
+import com.crowleysimon.panel.testing.robots.NotificationsRobot
+import com.crowleysimon.panel.testing.robots.PanelActivityRobot
+import com.crowleysimon.panel.testing.robots.SettingsRobot
+import com.crowleysimon.panel.testing.robots.SetupRobot
 import com.crowleysimon.panel.testing.setAccessibilityGranted
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -49,11 +52,13 @@ class OnboardingLaunchFlowTest {
     }
 
     @get:Rule(order = 2)
-    val onboarding = OnboardingLaunchRobot()
+    val panel = PanelActivityRobot.withLauncherIntent()
+
+    private val setup = SetupRobot(panel)
+    private val notifications = NotificationsRobot(panel)
+    private val settings = SettingsRobot(panel)
 
     private fun context(): Context = ApplicationProvider.getApplicationContext()
-
-    private fun string(id: Int): String = context().getString(id)
 
     private fun holdEveryGrant() {
         val ctx = context()
@@ -76,45 +81,41 @@ class OnboardingLaunchFlowTest {
     @Test
     fun launcherEntryWithAllGrantsHeldSkipsSetupAndLandsOnNotifications() {
         // Empty state is unique to granted Notifications and never appears on Setup.
-        onboarding.assertText(string(R.string.notifications_empty))
-        onboarding.assertFirstTextDisplayed(string(R.string.title_notifications))
-        onboarding.assertAbsent(string(R.string.title_setup))
+        notifications.assertEmptyStateDisplayed()
+        notifications.assertNotificationsTitleDisplayed()
+        setup.assertSetupTitleAbsent()
     }
 
     @Test
     fun setupRemainsReachableFromSettingsShowsAllGrantsHeldAndBackUnwindsFullStack() {
-        onboarding.assertText(string(R.string.notifications_empty))
+        notifications.assertEmptyStateDisplayed()
 
         // Push Settings via # and open Setup via digit 7 ("Open panel setup").
-        onboarding.openSetupFromSettings()
+        setup.openSetupFromSettingsByShortcut()
 
         // Every grant row shows Granted and zero Pending badges remain.
-        onboarding.assertTextCount(string(R.string.setup_granted), 4)
-        onboarding.assertTextCount(string(R.string.setup_pending), 0)
-        onboarding.assertSelected("setup_row_0")
+        setup.assertAllGrantsHeld()
+        setup.assertRowSelected(0)
 
         // Back unwinds Setup -> Settings -> Notifications.
-        onboarding.pressBack()
-        onboarding.awaitSettingsFocus()
-        onboarding.assertAbsent(string(R.string.title_setup))
+        panel.pressBackDispatcher()
+        settings.awaitSettingsFocus()
+        setup.assertSetupTitleAbsent()
 
-        onboarding.pressBack()
-        onboarding.awaitTextPresent(string(R.string.notifications_empty))
-        onboarding.assertText(string(R.string.notifications_empty))
-        onboarding.assertAbsent(THEME_ROW)
+        panel.pressBackDispatcher()
+        notifications.awaitEmptyState()
+        notifications.assertEmptyStateDisplayed()
+        settings.assertThemeRowAbsent()
     }
 
     @Test
     fun recreatingAfterLauncherSkipKeepsNotificationsAndDoesNotPushSetup() {
-        onboarding.assertText(string(R.string.notifications_empty))
+        notifications.assertEmptyStateDisplayed()
 
-        onboarding.recreateAndWait()
+        panel.recreate()
+        panel.waitForIdle()
 
-        onboarding.assertText(string(R.string.notifications_empty))
-        onboarding.assertAbsent(string(R.string.title_setup))
-    }
-
-    private companion object {
-        const val THEME_ROW = "1 Theme"
+        notifications.assertEmptyStateDisplayed()
+        setup.assertSetupTitleAbsent()
     }
 }

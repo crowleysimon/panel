@@ -4,15 +4,15 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import android.view.KeyEvent
-import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.panel.key.KeyInterceptor
 import com.crowleysimon.panel.key.KeyLearningState
 import com.crowleysimon.panel.panel.PanelActivity
 import com.crowleysimon.panel.settings.SettingsStore
 import com.crowleysimon.panel.testing.nextAppStartedIntent
-import com.crowleysimon.panel.testing.robots.KeyLearningRobot
 import com.crowleysimon.panel.testing.robots.PanelActivityRobot
+import com.crowleysimon.panel.testing.robots.SettingsRobot
+import com.crowleysimon.panel.testing.robots.SetupRobot
 import com.crowleysimon.panel.testing.setAccessibilityGranted
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -49,7 +49,8 @@ class KeyLearningFlowTest {
     @get:Rule(order = 1)
     val panelActivity = PanelActivityRobot()
 
-    private val keyLearning = KeyLearningRobot(panelActivity)
+    private val setup = SetupRobot(panelActivity)
+    private val settings = SettingsRobot(panelActivity)
 
     @Inject
     lateinit var settingsStore: SettingsStore
@@ -67,20 +68,20 @@ class KeyLearningFlowTest {
 
     @Test
     fun theListenerRowFlipsToGrantedOnceTheRealSettingIsSet() {
-        keyLearning.awaitSetup()
+        setup.awaitSetupFocus()
         // Row 0 specifically, not a count: Robolectric already grants "modify system
         // settings", and the list is a LazyColumn, so a count would be a statement
         // about the environment and the viewport rather than about the screen.
-        keyLearning.assertListenerRowDisplayed(string(R.string.setup_pending))
-        keyLearning.assertListenerRowAbsent(string(R.string.setup_granted))
+        setup.assertListenerRowStatusDisplayed(string(R.string.setup_pending))
+        setup.assertListenerRowStatusAbsent(string(R.string.setup_granted))
 
-        grantListenerAccess()
+        setup.grantListenerAccess()
         // The interruption dropped Setup, so walk the production way back to it:
-        // # for Settings, then the "7" number shortcut onto the setup row.
-        keyLearning.openSetup()
+        // # for Settings, then the setup row.
+        setup.openSetupFromSettings()
 
-        keyLearning.assertListenerRowDisplayed(string(R.string.setup_granted))
-        keyLearning.assertListenerRowAbsent(string(R.string.setup_pending))
+        setup.assertListenerRowStatusDisplayed(string(R.string.setup_granted))
+        setup.assertListenerRowStatusAbsent(string(R.string.setup_pending))
     }
 
     @Test
@@ -90,71 +91,65 @@ class KeyLearningFlowTest {
         // Row 4 is the panel button: not learning -> StartLearning, learning with
         // nothing captured -> StopLearning. An auto-repeat that acted would start
         // and immediately stop, which is what this asserts against.
-        keyLearning.holdOk(repeats = 1)
+        setup.holdOk(repeats = 1)
 
         assertTrue("the initial press must start listening", KeyLearningState.learning.value)
-        keyLearning.assertTextDisplayed(string(R.string.setup_key_listening))
-        keyLearning.assertTextAbsent(string(R.string.setup_key_unset))
+        setup.assertKeyStatusDisplayed(string(R.string.setup_key_listening))
+        setup.assertKeyStatusAbsent(string(R.string.setup_key_unset))
     }
 
     @Test
     fun learningHintsOfferOkStopInsteadOfTheInertGlobalShortcuts() {
         focusTheButtonRow()
-        keyLearning.pressOk()
+        setup.activateFocusedRow()
         assertTrue(KeyLearningState.learning.value)
 
-        keyLearning.assertTextDisplayed("OK")
-        keyLearning.assertTextDisplayed("Stop")
-        keyLearning.assertTextAbsent("Call")
-        keyLearning.assertTextAbsent("#")
+        setup.assertLearningHintsDisplayed(string(R.string.hint_stop))
 
-        keyLearning.clickText("OK")
+        setup.clickOkHint()
 
         assertFalse("the OK hint must stop an empty session", KeyLearningState.learning.value)
-        keyLearning.assertTextDisplayed(string(R.string.setup_key_unset))
+        setup.assertKeyStatusDisplayed(string(R.string.setup_key_unset))
     }
 
     @Test
     fun learningHintsOfferOkSaveWhenAKeyWasCaptured() {
         focusTheButtonRow()
-        keyLearning.pressOk()
+        setup.activateFocusedRow()
         assertTrue(KeyLearningState.learning.value)
 
         newInterceptor().pressFromMainThread(KeyEvent.KEYCODE_MENU)
 
-        keyLearning.assertTextDisplayed("OK")
-        keyLearning.assertTextDisplayed("Save")
-        keyLearning.assertTextAbsent("Call")
-        keyLearning.assertTextAbsent("#")
+        setup.assertLearningHintsDisplayed(string(R.string.hint_save))
 
-        keyLearning.clickText("OK")
+        setup.clickOkHint()
 
         awaitStoredKey(KeyEvent.KEYCODE_MENU)
         assertFalse("the OK hint must save a captured key", KeyLearningState.learning.value)
-        keyLearning.assertTextDisplayed(string(R.string.setup_key_saved, "Menu"))
+        setup.assertKeyStatusDisplayed(string(R.string.setup_key_saved, "Menu"))
     }
 
     @Test
     fun pressingOkAgainWhileListeningWithNothingCapturedStopsTheSession() {
         focusTheButtonRow()
-        keyLearning.pressOk()
+        setup.activateFocusedRow()
         assertTrue(KeyLearningState.learning.value)
-        keyLearning.assertTextDisplayed(string(R.string.setup_key_listening))
+        setup.assertKeyStatusDisplayed(string(R.string.setup_key_listening))
 
-        keyLearning.pressOk()
+        setup.activateFocusedRow()
 
         assertFalse(
             "a second OK with nothing captured stops learning",
             KeyLearningState.learning.value,
         )
-        keyLearning.assertTextDisplayed(string(R.string.setup_key_unset))
-        keyLearning.assertTextAbsent(string(R.string.setup_key_listening))
+        setup.assertKeyStatusDisplayed(string(R.string.setup_key_unset))
+        setup.assertKeyStatusAbsent(string(R.string.setup_key_listening))
     }
 
     @Test
     fun theCapturedButtonIsSavedToTheRealStoreAndReadBackByTheScreen() {
         focusTheButtonRow()
-        keyLearning.pressOk()
+        setup.activateFocusedRow()
         assertTrue(KeyLearningState.learning.value)
 
         val consumed = newInterceptor().pressFromMainThread(KeyEvent.KEYCODE_MENU)
@@ -163,20 +158,20 @@ class KeyLearningFlowTest {
         assertFalse("a key being learned must pass through", consumed)
         assertNull("learning must not open the panel", nextAppIntent())
         assertEquals(KeyEvent.KEYCODE_MENU, KeyLearningState.recorded.value)
-        keyLearning.assertTextDisplayed(string(R.string.setup_key_found, "Menu"))
+        setup.assertKeyStatusDisplayed(string(R.string.setup_key_found, "Menu"))
 
-        keyLearning.pressOk()
+        setup.activateFocusedRow()
 
         awaitStoredKey(KeyEvent.KEYCODE_MENU)
         assertFalse("saving ends the session", KeyLearningState.learning.value)
-        keyLearning.assertTextDisplayed(string(R.string.setup_key_saved, "Menu"))
-        keyLearning.assertTextAbsent(string(R.string.setup_key_listening))
+        setup.assertKeyStatusDisplayed(string(R.string.setup_key_saved, "Menu"))
+        setup.assertKeyStatusAbsent(string(R.string.setup_key_listening))
     }
 
     @Test
     fun pressingTheButtonBeingLearnedDoesNotActOnTheLearningRow() {
         focusTheButtonRow()
-        keyLearning.pressOk()
+        setup.activateFocusedRow()
         assertTrue(KeyLearningState.learning.value)
 
         // The F25 panel button emits KEYCODE_ENTER (KeyInterceptorConfigTest).
@@ -185,26 +180,26 @@ class KeyLearningFlowTest {
         newInterceptor().pressFromMainThread(KeyEvent.KEYCODE_ENTER)
         assertEquals(KeyEvent.KEYCODE_ENTER, KeyLearningState.recorded.value)
 
-        keyLearning.pressLearnedEnter()
+        setup.pressLearnedEnter()
 
         assertTrue(
             "the key being learned must not confirm the learning row and stop the session",
             KeyLearningState.learning.value,
         )
         assertEquals(KeyEvent.KEYCODE_ENTER, KeyLearningState.recorded.value)
-        keyLearning.assertTextDisplayed(string(R.string.setup_key_found, "Enter"))
+        setup.assertKeyStatusDisplayed(string(R.string.setup_key_found, "Enter"))
 
-        keyLearning.pressOk()
+        setup.activateFocusedRow()
 
         awaitStoredKey(KeyEvent.KEYCODE_ENTER)
         assertFalse("OK must still save the captured key", KeyLearningState.learning.value)
-        keyLearning.assertTextDisplayed(string(R.string.setup_key_saved, "Enter"))
+        setup.assertKeyStatusDisplayed(string(R.string.setup_key_saved, "Enter"))
     }
 
     @Test
     fun navigationAndVolumeKeysDoNotReplaceTheCapturedButton() {
         focusTheButtonRow()
-        keyLearning.pressOk()
+        setup.activateFocusedRow()
         assertTrue(KeyLearningState.learning.value)
 
         val interceptor = newInterceptor()
@@ -212,7 +207,7 @@ class KeyLearningFlowTest {
 
         val found = string(R.string.setup_key_found, "Menu")
         assertEquals(KeyEvent.KEYCODE_MENU, KeyLearningState.recorded.value)
-        keyLearning.assertTextDisplayed(found)
+        setup.assertKeyStatusDisplayed(found)
 
         listOf(
             KeyEvent.KEYCODE_DPAD_DOWN,
@@ -227,29 +222,30 @@ class KeyLearningFlowTest {
                 KeyEvent.KEYCODE_MENU,
                 KeyLearningState.recorded.value,
             )
-            keyLearning.assertTextDisplayed(found)
+            setup.assertKeyStatusDisplayed(found)
         }
 
         // OK still saves through the focused row's normal action.
-        keyLearning.pressOk()
+        setup.activateFocusedRow()
         awaitStoredKey(KeyEvent.KEYCODE_MENU)
         assertFalse(KeyLearningState.learning.value)
-        keyLearning.assertTextDisplayed(string(R.string.setup_key_saved, "Menu"))
+        setup.assertKeyStatusDisplayed(string(R.string.setup_key_saved, "Menu"))
     }
 
     @Test
     fun aConfigurationChangeKeepsTheLearningSessionAndRecordedKey() {
         focusTheButtonRow()
-        keyLearning.pressOk()
+        setup.activateFocusedRow()
         assertTrue("the capture must be live before recreation", KeyLearningState.learning.value)
 
         newInterceptor().pressFromMainThread(KeyEvent.KEYCODE_MENU)
         assertEquals(KeyEvent.KEYCODE_MENU, KeyLearningState.recorded.value)
-        keyLearning.assertTextDisplayed(string(R.string.setup_key_found, "Menu"))
+        setup.assertKeyStatusDisplayed(string(R.string.setup_key_found, "Menu"))
 
         // Night mode, font size and locale all recreate the activity. The screen
         // is rebuilt, but the user never left Setup, so the capture must continue.
-        keyLearning.recreateLearningActivity()
+        panelActivity.onActivity { it.recreate() }
+        panelActivity.waitForIdle()
 
         assertTrue(
             "a configuration change must not end the capture session",
@@ -260,56 +256,56 @@ class KeyLearningFlowTest {
             KeyEvent.KEYCODE_MENU,
             KeyLearningState.recorded.value,
         )
-        keyLearning.assertTextDisplayed(string(R.string.setup_key_found, "Menu"))
+        setup.assertKeyStatusDisplayed(string(R.string.setup_key_found, "Menu"))
     }
 
     @Test
     fun aKeySavedInAnEarlierSessionIsReadBackFromTheRealStore() {
-        keyLearning.awaitSetup()
+        setup.awaitSetupFocus()
         val saved = string(R.string.setup_key_saved, "Volume up")
         runBlocking { settingsStore.setConfiguredKeyCode(KeyEvent.KEYCODE_VOLUME_UP) }
-        keyLearning.awaitTextPresent(saved)
+        setup.awaitKeyStatusDisplayed(saved)
 
-        keyLearning.assertTextDisplayed(saved)
-        keyLearning.assertTextAbsent(string(R.string.setup_key_unset))
+        setup.assertKeyStatusDisplayed(saved)
+        setup.assertKeyStatusAbsent(string(R.string.setup_key_unset))
     }
 
     @Test
     fun aHardwareKeyIsIgnoredWhileAButtonIsBeingLearned() {
         focusTheButtonRow()
-        keyLearning.pressOk()
+        setup.activateFocusedRow()
         assertTrue(KeyLearningState.learning.value)
 
-        keyLearning.pressPound()
-        keyLearning.holdPound(repeats = 2)
+        panelActivity.pressKey(KeyEvent.KEYCODE_POUND)
+        panelActivity.holdKey(KeyEvent.KEYCODE_POUND, repeats = 2)
 
-        keyLearning.assertSetupTitleDisplayed(string(R.string.title_setup))
-        keyLearning.assertTextAbsent(THEME_ROW)
+        setup.assertSetupTitleDisplayed()
+        settings.assertThemeRowAbsent()
         assertTrue("a shortcut must not end the capture either", KeyLearningState.learning.value)
     }
 
     @Test
     fun leavingSetupEndsTheCaptureSessionSoTheHashKeyOpensSettingsAgain() {
         focusTheButtonRow()
-        keyLearning.pressOk()
+        setup.activateFocusedRow()
         assertTrue("the session must be live before Back", KeyLearningState.learning.value)
 
         // Back is never gated by learning, so it drops the screen — but with the
         // session left running, Call and # stay swallowed by the learning gate and
         // the interceptor keeps recording instead of opening the panel, with no
         // in-app route back to Setup to stop it.
-        keyLearning.pressBack()
+        setup.pressBack()
 
         assertFalse(
             "leaving Setup must end the capture session",
             KeyLearningState.learning.value,
         )
-        keyLearning.assertNotificationsTitleDisplayed(string(R.string.title_notifications))
+        panelActivity.assertNotificationsTitleDisplayed()
 
-        keyLearning.pressPound()
+        panelActivity.pressKey(KeyEvent.KEYCODE_POUND)
 
-        keyLearning.awaitSettings()
-        keyLearning.assertThemeRowDisplayed(THEME_ROW)
+        settings.awaitSettingsFocus()
+        settings.assertThemeRowDisplayed()
     }
 
     @Test
@@ -360,19 +356,7 @@ class KeyLearningFlowTest {
 
     private fun focusTheButtonRow() {
         setAccessibilityGranted(true)
-        keyLearning.focusButtonRow()
-    }
-
-    private fun grantListenerAccess() {
-        val context = context()
-        android.provider.Settings.Secure.putString(
-            context.contentResolver,
-            "enabled_notification_listeners",
-            "${context.packageName}/$INTERCEPTOR_CLASS",
-        )
-        panelActivity.moveActivityTo(Lifecycle.State.CREATED)
-        panelActivity.moveActivityTo(Lifecycle.State.RESUMED)
-        panelActivity.waitForIdle()
+        setup.focusPanelButtonRow()
     }
 
     /**
@@ -443,8 +427,6 @@ class KeyLearningFlowTest {
     }
 
     private companion object {
-        const val INTERCEPTOR_CLASS = "com.crowleysimon.panel.key.KeyInterceptor"
-        const val THEME_ROW = "1 Theme"
         const val CACHE_TIMEOUT_NANOS = 10_000_000_000L
 
         val ON_KEY_EVENT = KeyInterceptor::class.java

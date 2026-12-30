@@ -1,13 +1,27 @@
 package com.crowleysimon.panel.ui.screens.settings
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import com.crowleysimon.panel.R
 import com.crowleysimon.panel.settings.ChoiceRow
 import com.crowleysimon.panel.settings.JumpRow
 import com.crowleysimon.panel.settings.RowAction
 import com.crowleysimon.panel.settings.RowIds
-import com.crowleysimon.panel.testing.robots.ScreenTestHarness
-import com.crowleysimon.panel.testing.robots.settings.SettingsContentRobot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -19,9 +33,7 @@ import org.robolectric.RobolectricTestRunner
 class SettingsContentTest {
 
     @get:Rule
-    val screen = ScreenTestHarness()
-
-    private val settings = SettingsContentRobot(screen)
+    val composeRule = createComposeRule()
 
     private val rows = listOf(
         ChoiceRow(
@@ -34,22 +46,31 @@ class SettingsContentTest {
     )
 
     private fun content(onRowAction: (RowAction) -> Unit = {}, selectedIndex: Int = 0) {
-        settings.render(rows, onRowAction, selectedIndex)
+        composeRule.setContent {
+            MaterialTheme {
+                SettingsContent(
+                    rows = rows,
+                    selectedIndex = selectedIndex,
+                    onSelectedIndexChange = {},
+                    onRowAction = onRowAction,
+                )
+            }
+        }
     }
 
     @Test
     fun rowsRenderWithNumberedPrefixes() {
         content()
-        settings.assertTextDisplayed("1 Theme")
-        settings.assertTextDisplayed("2 Wi-Fi")
+        composeRule.onNodeWithText("1 Theme").assertIsDisplayed()
+        composeRule.onNodeWithText("2 Wi-Fi").assertIsDisplayed()
     }
 
     @Test
     fun rightOnChoiceCyclesAndTapOnJumpActivates() {
         val actions = mutableListOf<RowAction>()
         content(onRowAction = { actions += it })
-        settings.cycleChoiceForward()
-        settings.tapRow(RowIds.JUMP_WIFI)
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        composeRule.onNodeWithTag("row_${RowIds.JUMP_WIFI}").performClick()
         assertEquals(
             listOf<RowAction>(
                 RowAction.Cycle(RowIds.THEME, 1),
@@ -66,8 +87,22 @@ class SettingsContentTest {
      */
     @Test
     fun theContentFillsItsWeightedSlotSoAFollowingBarPinsToTheBottom() {
-        settings.renderWithFollowingBar(rows)
-        val gap = settings.followingBarGap()
+        composeRule.setContent {
+            MaterialTheme {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    SettingsContent(
+                        rows = rows,
+                        selectedIndex = 0,
+                        onSelectedIndexChange = {},
+                        onRowAction = {},
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("bar", modifier = Modifier.testTag("bar"))
+                }
+            }
+        }
+        val gap = composeRule.onRoot().getBoundsInRoot().bottom -
+            composeRule.onNodeWithTag("bar").getBoundsInRoot().bottom
         assertTrue("the bar must pin to the root bottom (gap=$gap)", gap < 8.dp)
     }
 }

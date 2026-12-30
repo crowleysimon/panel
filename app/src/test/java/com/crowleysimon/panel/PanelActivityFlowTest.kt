@@ -1,14 +1,22 @@
 package com.crowleysimon.panel
 
+import android.view.KeyEvent
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
 import com.crowleysimon.panel.di.TestAppModule
 import com.crowleysimon.panel.key.KeyLearningState
+import com.crowleysimon.panel.testing.robots.NotificationsRobot
 import com.crowleysimon.panel.testing.robots.PanelActivityRobot
-import com.crowleysimon.panel.testing.robots.activity.PanelActivityFlowRobot
+import com.crowleysimon.panel.testing.robots.QuickSettingsRobot
+import com.crowleysimon.panel.testing.robots.SettingsRobot
+import com.crowleysimon.panel.testing.robots.SetupRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import java.text.SimpleDateFormat
 import java.time.Clock
+import java.time.Duration
 import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
@@ -31,9 +39,12 @@ class PanelActivityFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = PanelActivityRobot()
+    val panel = PanelActivityRobot()
 
-    private val panel = PanelActivityFlowRobot(composeRule)
+    private val setup = SetupRobot(panel)
+    private val notifications = NotificationsRobot(panel)
+    private val quickSettings = QuickSettingsRobot(panel)
+    private val settings = SettingsRobot(panel)
 
     @Inject
     lateinit var clock: Clock
@@ -52,29 +63,29 @@ class PanelActivityFlowTest {
     @Test
     fun launcherEntryShowsTheSetupPageOnTheRealGraph() {
         // "Panel setup" renders twice by design: top-bar title + page headline.
-        panel.assertFirstTextDisplayed("Panel setup")
+        setup.assertSetupTitleDisplayed()
     }
 
     @Test
     fun callKeyPopsToRootAndFlipsToQuickSettings() {
-        panel.dispatchCall()
-        panel.assertFirstTextDisplayed("Quick settings")
+        panel.dispatchKey(KeyEvent.KEYCODE_CALL)
+        quickSettings.assertQuickSettingsTitleDisplayed()
     }
 
     @Test
     fun poundKeyPushesTheSettingsScreen() {
-        panel.dispatchPound()
+        panel.dispatchKey(KeyEvent.KEYCODE_POUND)
         // "Settings" alone is ambiguous (the Setup hint bar renders that label too):
         // assert Settings-only content, and that the pushed Setup screen is gone.
-        panel.assertFirstTextDisplayed("1 Theme")
-        panel.assertTextAbsent("5 Panel button")
+        settings.assertThemeRowDisplayed()
+        panel.composeRule.onNodeWithTextOrAbsent("5 Panel button")
     }
 
     @Test
     fun settingsJumpRowStartsTheSystemSettingsIntent() {
-        panel.dispatchPound()
-        panel.clickFirstWifiRow()
-        val started = panel.readStartedAppIntent()
+        panel.dispatchKey(KeyEvent.KEYCODE_POUND)
+        panel.composeRule.onAllNodesWithText("Wi-Fi", substring = true).onFirst().performClick()
+        val started = panel.nextAppIntent()
         assertNotNull(started)
         assertEquals(android.provider.Settings.ACTION_WIFI_SETTINGS, started?.action)
     }
@@ -82,33 +93,33 @@ class PanelActivityFlowTest {
     @Test
     fun backKeyClosesLauncherSetupBackToNotifications() {
         // Re-homes wave-1's machine test `setup opened from launcher closes on back`.
-        panel.dispatchBack()
-        panel.assertFirstTextDisplayed("Notifications")
+        panel.dispatchKey(KeyEvent.KEYCODE_BACK)
+        notifications.assertNotificationsTitleDisplayed()
     }
 
     @Test
     fun fullNavigationRoundTripSetupToNotificationsToQuickSettingsToSettingsAndBack() {
         // Close launcher-opened Setup -> Notifications.
-        panel.dispatchBack()
-        panel.assertFirstTextDisplayed("Notifications")
+        panel.dispatchKey(KeyEvent.KEYCODE_BACK)
+        notifications.assertNotificationsTitleDisplayed()
 
         // Call flips Notifications -> Quick settings.
-        panel.dispatchCall()
-        panel.assertFirstTextDisplayed("Quick settings")
+        panel.dispatchKey(KeyEvent.KEYCODE_CALL)
+        quickSettings.assertQuickSettingsTitleDisplayed()
 
         // Pound opens Settings, Back returns to Quick settings.
-        panel.dispatchPound()
-        panel.assertFirstTextDisplayed("1 Theme")
-        panel.dispatchBack()
-        panel.assertFirstTextDisplayed("Quick settings")
+        panel.dispatchKey(KeyEvent.KEYCODE_POUND)
+        settings.assertThemeRowDisplayed()
+        panel.dispatchKey(KeyEvent.KEYCODE_BACK)
+        quickSettings.assertQuickSettingsTitleDisplayed()
     }
 
     @Test
     fun learningGateSuppressesGlobalKeys() {
         KeyLearningState.startLearning()
-        panel.dispatchCall()
+        panel.dispatchKey(KeyEvent.KEYCODE_CALL)
         // Still on Setup: the gate swallowed Call instead of flipping underneath.
-        panel.assertFirstTextDisplayed("Panel setup")
+        setup.assertSetupTitleDisplayed()
     }
 
     @Test
@@ -116,14 +127,14 @@ class PanelActivityFlowTest {
         // Wave-1 `interruption inside setup resets and drops the return page`,
         // re-homed onto the real navigator: a non-own-jump pause pops to root.
         panel.interruptAndResume()
-        panel.assertTextAbsent("Panel setup")
-        panel.assertFirstTextDisplayed("Notifications")
+        setup.assertSetupTitleAbsent()
+        notifications.assertNotificationsTitleDisplayed()
     }
 
     @Test
     fun setupHashHintPushesTheSettingsScreen() {
-        panel.clickHashHint()
-        panel.assertFirstTextDisplayed("1 Theme")
+        setup.clickHashHint()
+        settings.assertThemeRowDisplayed()
     }
 
     @Test
@@ -132,27 +143,33 @@ class PanelActivityFlowTest {
         // JVM-side, a post-retarget wrapper's hint bar never gets laid out (see
         // ledger), so the toggle is pinned through the hardware input and the hint's
         // logic through AppControllerTest + the Setup-hint E2E above.
-        panel.dispatchPound()
-        panel.assertFirstTextDisplayed("1 Theme")
-        panel.dispatchPound()
-        panel.assertFirstTextDisplayed("Notifications")
-        panel.assertTextAbsent("5 Panel button")
+        panel.dispatchKey(KeyEvent.KEYCODE_POUND)
+        settings.assertThemeRowDisplayed()
+        panel.dispatchKey(KeyEvent.KEYCODE_POUND)
+        notifications.assertNotificationsTitleDisplayed()
+        panel.composeRule.onNodeWithTextOrAbsent("5 Panel button")
     }
 
     @Test
     fun theHeaderClockTicksEveryThirtySeconds() {
-        panel.dispatchBack()
+        panel.dispatchKey(KeyEvent.KEYCODE_BACK)
         val first = clock.millis()
         val firstLabel = "  " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(first))
-        panel.assertFirstTextDisplayed(firstLabel, substring = true)
+        panel.assertHeaderTimeDisplayed(firstLabel)
 
         // The application clock moves, then the view model's 30 s tick fires.
         TestAppModule.clock.advanceByMillis(60_000)
-        panel.advanceMainLooperThirtySecondsAndWait()
+        panel.advanceMainLooper(Duration.ofSeconds(30))
 
         val secondLabel = "  " +
             SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(first + 60_000))
-        panel.assertFirstTextDisplayed(secondLabel, substring = true)
-        panel.assertTextCount(firstLabel, 0, substring = true)
+        panel.assertHeaderTimeDisplayed(secondLabel)
+        panel.assertHeaderTimeAbsent(firstLabel)
+    }
+
+    private fun androidx.compose.ui.test.junit4.ComposeTestRule.onNodeWithTextOrAbsent(text: String) {
+        onAllNodesWithText(text).fetchSemanticsNodes().let { nodes ->
+            org.junit.Assert.assertTrue("expected '$text' to be absent", nodes.isEmpty())
+        }
     }
 }

@@ -1,10 +1,9 @@
 package com.crowleysimon.panel
 
-import android.content.Context
-import androidx.test.core.app.ApplicationProvider
-import com.crowleysimon.panel.key.KeyLearningState
 import com.crowleysimon.panel.testing.robots.PanelActivityRobot
-import com.crowleysimon.panel.testing.robots.activity.NavigatorRestoreRobot
+import com.crowleysimon.panel.testing.robots.QuickSettingsRobot
+import com.crowleysimon.panel.testing.robots.SettingsRobot
+import com.crowleysimon.panel.key.KeyLearningState
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -34,9 +33,10 @@ class NavigatorRestoreFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = PanelActivityRobot()
+    val panel = PanelActivityRobot()
 
-    private val navigator = NavigatorRestoreRobot(composeRule)
+    private val settings = SettingsRobot(panel)
+    private val quickSettings = QuickSettingsRobot(panel)
 
     @Before
     fun setUp() {
@@ -49,30 +49,25 @@ class NavigatorRestoreFlowTest {
         KeyLearningState.stopLearning()
     }
 
-    private fun string(id: Int): String =
-        ApplicationProvider.getApplicationContext<Context>().getString(id)
-
     @Test
     fun pushedSettingsRestoresAfterRecreation() {
-        navigator.openSettings()
-        navigator.assertFirstTextDisplayed(THEME_ROW)
+        settings.openSettings()
+        settings.assertThemeRowDisplayed()
 
-        navigator.recreateAndWait()
+        panel.recreate()
+        panel.waitForIdle()
 
-        navigator.assertFirstTextDisplayed(THEME_ROW)
+        settings.assertThemeRowDisplayed()
     }
 
     @Test
     fun flippedRootPageRestoresAfterRecreation() {
-        navigator.flipToQuickSettings()
-        navigator.assertFirstTextDisplayed(string(R.string.title_quick_settings))
+        panel.pressKey(android.view.KeyEvent.KEYCODE_CALL)
+        quickSettings.assertQuickSettingsTitleDisplayed()
 
-        navigator.recreateAndWait()
+        panel.recreate()
+        panel.waitForIdle()
 
-        navigator.assertFirstTextDisplayed(string(R.string.title_quick_settings))
-    }
-
-    private companion object {
-        const val THEME_ROW = "1 Theme"
+        quickSettings.assertQuickSettingsTitleDisplayed()
     }
 }

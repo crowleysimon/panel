@@ -5,8 +5,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.panel.key.KeyLearningState
 import com.crowleysimon.panel.panel.PanelActivity
 import com.crowleysimon.panel.settings.SettingsStore
+import androidx.lifecycle.Lifecycle
 import com.crowleysimon.panel.testing.robots.PanelActivityRobot
-import com.crowleysimon.panel.testing.robots.onboarding.SetupGrantsRobot
+import com.crowleysimon.panel.testing.robots.SetupRobot
 import com.crowleysimon.panel.testing.setAccessibilityGranted
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -42,9 +43,9 @@ class SetupGrantsFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = PanelActivityRobot()
+    val panel = PanelActivityRobot()
 
-    private val grants = SetupGrantsRobot(composeRule)
+    private val setup = SetupRobot(panel)
 
     @javax.inject.Inject
     lateinit var permissionChecker: com.crowleysimon.panel.settings.PermissionChecker
@@ -73,35 +74,35 @@ class SetupGrantsFlowTest {
 
     @Test
     fun `row 1 opens the notification-listener settings`() {
-        grants.focusRow(0)
+        setup.focusRow(0)
 
-        grants.activateFocusedRow()
+        setup.activateFocusedRow()
 
         assertEquals(
             android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS,
-            grants.nextIntent()?.action,
+            panel.nextActivityIntent()?.action,
         )
     }
 
     @Test
     fun `row 2 opens the do-not-disturb access screen`() {
-        grants.focusRow(1)
+        setup.focusRow(1)
 
-        grants.activateFocusedRow()
+        setup.activateFocusedRow()
 
         assertEquals(
             android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS,
-            grants.nextIntent()?.action,
+            panel.nextActivityIntent()?.action,
         )
     }
 
     @Test
     fun `row 3 opens this app's write-settings page, not the list`() {
-        grants.focusRow(2)
+        setup.focusRow(2)
 
-        grants.activateFocusedRow()
+        setup.activateFocusedRow()
 
-        val intent = grants.nextIntent()
+        val intent = panel.nextActivityIntent()
         assertEquals(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS, intent?.action)
         assertEquals(
             "package:" + ApplicationProvider
@@ -112,11 +113,11 @@ class SetupGrantsFlowTest {
 
     @Test
     fun `row 4 opens the accessibility settings`() {
-        grants.focusRow(3)
+        setup.focusRow(3)
 
-        grants.activateFocusedRow()
+        setup.activateFocusedRow()
 
-        assertEquals(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS, grants.nextIntent()?.action)
+        assertEquals(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS, panel.nextActivityIntent()?.action)
     }
 
     @Test
@@ -162,7 +163,8 @@ class SetupGrantsFlowTest {
 
         holdEveryGrant()
         runBlocking { settingsStore.setConfiguredKeyCode(KeyEvent.KEYCODE_MENU) }
-        grants.moveToCreatedAndWait()
+        panel.moveTo(Lifecycle.State.CREATED)
+        panel.waitForIdle()
 
         assertFalse(
             "PanelActivity must never disable its launcher component",
@@ -173,45 +175,47 @@ class SetupGrantsFlowTest {
 
     @Test
     fun `a digit activates the grant row it selects`() {
-        grants.awaitInitialRow()
+        setup.awaitSetupFocus()
 
-        grants.activateFirstRowByDigit()
+        setup.activateRowByDigit(1)
 
-        grants.assertTagSelected("setup_row_0")
+        setup.assertRowSelected(0)
         assertEquals(
             android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS,
-            grants.nextIntent()?.action,
+            panel.nextActivityIntent()?.action,
         )
     }
 
     @Test
     fun `a digit starts learning on the panel-button row once accessibility is on`() {
         setAccessibilityGranted(true)
-        grants.recreateFromActivityAndWait()
+        panel.onActivity { it.recreate() }
+        panel.waitForIdle()
 
-        grants.awaitInitialRow()
+        setup.awaitSetupFocus()
 
-        grants.activatePanelButtonRowByDigit()
+        setup.activateRowByDigit(5)
 
-        grants.assertTagSelected("setup_row_4")
+        setup.assertRowSelected(4)
         assertTrue(KeyLearningState.learning.value)
     }
 
     @Test
     fun `the panel-button row opens accessibility without learning while it is off`() {
         setAccessibilityGranted(false)
-        grants.recreateFromActivityAndWait()
+        panel.onActivity { it.recreate() }
+        panel.waitForIdle()
 
-        grants.awaitInitialRow()
+        setup.awaitSetupFocus()
 
-        grants.activatePanelButtonRowByDigit()
+        setup.activateRowByDigit(5)
 
-        grants.assertTagSelected("setup_row_4")
+        setup.assertRowSelected(4)
         assertFalse(
             "learning must not start without the accessibility service",
             KeyLearningState.learning.value,
         )
-        assertEquals(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS, grants.nextIntent()?.action)
+        assertEquals(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS, panel.nextActivityIntent()?.action)
     }
 
     /**

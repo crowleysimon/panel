@@ -9,7 +9,8 @@ import com.crowleysimon.panel.di.TestSettingsBinding
 import com.crowleysimon.panel.key.KeyInterceptor
 import com.crowleysimon.panel.key.KeyLearningState
 import com.crowleysimon.panel.testing.robots.PanelActivityRobot
-import com.crowleysimon.panel.testing.robots.settings.SettingsActivityRobot
+import com.crowleysimon.panel.testing.robots.SettingsRobot
+import com.crowleysimon.panel.testing.robots.SetupRobot
 import com.crowleysimon.panel.settings.HintBarStyle
 import com.crowleysimon.panel.settings.RowIds
 import com.crowleysimon.panel.settings.SettingsStore
@@ -80,7 +81,8 @@ class SettingsDurabilityFlowTest {
     @get:Rule(order = 2)
     val panelActivity = PanelActivityRobot()
 
-    private val settings = SettingsActivityRobot(panelActivity)
+    private val setup = SetupRobot(panelActivity)
+    private val settings = SettingsRobot(panelActivity)
 
     @Inject
     lateinit var settingsStore: SettingsStore
@@ -127,17 +129,17 @@ class SettingsDurabilityFlowTest {
         repeat(5) { settings.selectNextRow() }
         settings.assertRowExists(RowIds.PANEL_SETUP)
         settings.activateRow()
-        settings.awaitSetupFocus()
+        setup.awaitSetupFocus()
         setAccessibilityGranted(true)
-        settings.recreateActivity()
-        settings.waitForIdle()
-        settings.awaitSetupFocus()
+        panelActivity.recreate()
+        panelActivity.waitForIdle()
+        setup.awaitSetupFocus()
         repeat(4) { settings.selectNextRow() }
         settings.activateRow()     // start learning
         assertTrue(KeyLearningState.learning.value)
 
         pressOnInterceptor(newInterceptor(), KeyEvent.KEYCODE_MENU)
-        settings.awaitTextPresent(string(R.string.setup_key_found, "Menu"))
+        setup.awaitKeyStatusDisplayed(string(R.string.setup_key_found, "Menu"))
         settings.activateRow()     // save
         awaitStoredKey(KeyEvent.KEYCODE_MENU)
 
@@ -165,13 +167,13 @@ class SettingsDurabilityFlowTest {
     /** `onKeyEvent` is protected; the framework is its only caller. */
     private fun pressOnInterceptor(interceptor: KeyInterceptor, keyCode: Int) {
         val now = SystemClock.uptimeMillis()
-        settings.runOnUiThread {
+        panelActivity.runOnUiThread {
             ON_KEY_EVENT.invoke(
                 interceptor,
                 KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0),
             )
         }
-        settings.waitForIdle()
+        panelActivity.waitForIdle()
     }
 
     /**
@@ -186,7 +188,7 @@ class SettingsDurabilityFlowTest {
             seen = runBlocking { read() }
             if (seen == expected) return
             Thread.sleep(25)
-            settings.waitForIdle()
+            panelActivity.waitForIdle()
         }
         assertEquals("$what must reach the real DataStore", expected, seen)
     }

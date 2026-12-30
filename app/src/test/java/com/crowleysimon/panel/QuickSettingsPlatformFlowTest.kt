@@ -18,7 +18,8 @@ import com.crowleysimon.panel.settings.brightnessToSetting
 import com.crowleysimon.panel.settings.settingToBrightnessPercent
 import com.crowleysimon.panel.testing.nextStartedIntent
 import com.crowleysimon.panel.testing.robots.PanelActivityRobot
-import com.crowleysimon.panel.testing.robots.quicksettings.QuickSettingsRobot
+import com.crowleysimon.panel.testing.robots.QuickSettingsRobot
+import com.crowleysimon.panel.testing.robots.SetupRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -74,6 +75,7 @@ class QuickSettingsPlatformFlowTest {
     @get:Rule(order = 1)
     val panelRule = PanelActivityRobot()
 
+    private val setup = SetupRobot(panelRule)
     private val quickSettings = QuickSettingsRobot(panelRule)
 
     @Inject
@@ -218,7 +220,7 @@ class QuickSettingsPlatformFlowTest {
             RowIds.VOLUME_ALARM to AudioManager.STREAM_ALARM,
         )
         streams.forEach { (_, stream) -> audio.setStreamVolume(stream, 2, 0) }
-        quickSettings.leaveSetup()
+        setup.leaveSetup()
         quickSettings.resumePanel()
 
         quickSettings.openQuickSettings()
@@ -245,7 +247,7 @@ class QuickSettingsPlatformFlowTest {
     @Test
     fun dndRowEnablesWhenPolicyAccessIsGranted() {
         shadowOf(notificationManager()).setNotificationPolicyAccessGranted(false)
-        quickSettings.leaveSetup()
+        setup.leaveSetup()
         quickSettings.resumePanel()
         assertFalse(
             "without policy access the DND row must be disabled",
@@ -263,7 +265,7 @@ class QuickSettingsPlatformFlowTest {
     @Test
     fun dndTogglesTheRealInterruptionFilter() {
         shadowOf(notificationManager()).setNotificationPolicyAccessGranted(true)
-        quickSettings.leaveSetup()
+        setup.leaveSetup()
         quickSettings.resumePanel()
 
         quickSettings.openQuickSettings()
@@ -287,7 +289,7 @@ class QuickSettingsPlatformFlowTest {
     @Test
     fun dndDigitActsOnTheRealInterruptionFilter() {
         shadowOf(notificationManager()).setNotificationPolicyAccessGranted(true)
-        quickSettings.leaveSetup()
+        setup.leaveSetup()
         quickSettings.resumePanel()
         quickSettings.openQuickSettings()
 
@@ -316,7 +318,7 @@ class QuickSettingsPlatformFlowTest {
 
     @Test
     fun fakeCameraWithoutFlashNeverActivatesTorch() {
-        quickSettings.leaveSetup()
+        setup.leaveSetup()
         addCamera()
         quickSettings.resumePanel()
         quickSettings.openQuickSettingsAt(RowIds.FLASHLIGHT)
@@ -348,7 +350,7 @@ class QuickSettingsPlatformFlowTest {
 
     @Test
     fun thereAreExactlyNineNumberedRowsAndTwoSectionHeaders() {
-        quickSettings.leaveSetup()
+        setup.leaveSetup()
         quickSettings.openQuickSettings()
         quickSettings.assertExactlyNineNumberedRowsAndTwoSectionHeaders()
     }
@@ -394,7 +396,7 @@ class QuickSettingsPlatformFlowTest {
         val audio = androidAudio()
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, 3, 0)
-        quickSettings.leaveSetup()
+        setup.leaveSetup()
         quickSettings.resumePanel()
         quickSettings.openQuickSettings()
         quickSettings.walkToRow(RowIds.VOLUME_MEDIA)

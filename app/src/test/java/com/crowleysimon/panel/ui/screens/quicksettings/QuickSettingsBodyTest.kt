@@ -1,13 +1,21 @@
 package com.crowleysimon.panel.ui.screens.quicksettings
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import com.crowleysimon.panel.R
 import com.crowleysimon.panel.settings.RowAction
 import com.crowleysimon.panel.settings.RowIds
 import com.crowleysimon.panel.settings.SettingsSection
 import com.crowleysimon.panel.settings.SliderRow
 import com.crowleysimon.panel.settings.ToggleRow
-import com.crowleysimon.panel.testing.robots.ScreenTestHarness
-import com.crowleysimon.panel.testing.robots.quicksettings.QuickSettingsBodyRobot
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -18,9 +26,7 @@ import org.robolectric.RobolectricTestRunner
 class QuickSettingsBodyTest {
 
     @get:Rule
-    val harness = ScreenTestHarness()
-
-    private val robot = QuickSettingsBodyRobot(harness)
+    val composeRule = createComposeRule()
 
     private val sections = listOf(
         SettingsSection(
@@ -46,7 +52,16 @@ class QuickSettingsBodyTest {
         selectedIndex: Int = 0,
         onSelectedIndexChange: (Int) -> Unit = {},
     ) {
-        robot.showBody(content, onRowAction, selectedIndex, onSelectedIndexChange)
+        composeRule.setContent {
+            MaterialTheme {
+                QuickSettingsBody(
+                    sections = content,
+                    selectedIndex = selectedIndex,
+                    onSelectedIndexChange = onSelectedIndexChange,
+                    onRowAction = onRowAction,
+                )
+            }
+        }
     }
 
     @Test
@@ -68,20 +83,25 @@ class QuickSettingsBodyTest {
                 ),
             ),
         )
-        robot.assertSliderValuesDisplayed("36%", "4/15", "15/15")
+        composeRule.onNodeWithText("36%").assertIsDisplayed()
+        composeRule.onNodeWithText("4/15").assertIsDisplayed()
+        composeRule.onNodeWithText("15/15").assertIsDisplayed()
     }
 
     @Test
     fun sectionsLabelsAndNumberedTitlesRender() {
         body()
-        robot.assertSectionsLabelsAndNumberedTitlesDisplayed()
+        composeRule.onNodeWithText("Display", ignoreCase = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Sound", ignoreCase = true).assertIsDisplayed()
+        composeRule.onNodeWithText("1 Brightness").assertIsDisplayed()
+        composeRule.onNodeWithText("4 Do Not Disturb").assertIsDisplayed()
     }
 
     @Test
     fun leftAdjustsTheFocusedSliderByOneStep() {
         val actions = mutableListOf<RowAction>()
         body(onRowAction = { actions += it })
-        robot.adjustFocusedSliderLeft()
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
         assertEquals(
             listOf(RowAction.Adjust(RowIds.BRIGHTNESS, -1)),
             actions,
@@ -92,7 +112,7 @@ class QuickSettingsBodyTest {
     fun centerActivatesTheFocusedToggle() {
         val actions = mutableListOf<RowAction>()
         body(onRowAction = { actions += it }, selectedIndex = 1)
-        robot.activateFocusedToggle()
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
         assertEquals(listOf(RowAction.Toggle(RowIds.ROTATE)), actions)
     }
 
@@ -100,7 +120,7 @@ class QuickSettingsBodyTest {
     fun numberKeySelectsAndActivatesThatRow() {
         val actions = mutableListOf<RowAction>()
         body(onRowAction = { actions += it })
-        robot.selectAndActivateFourthRow()   // 4 = first row of section 2
+        composeRule.onRoot().performKeyInput { pressKey(Key.Four) }   // 4 = first row of section 2
         assertEquals(listOf(RowAction.Toggle(RowIds.DND)), actions)
     }
 
@@ -108,7 +128,7 @@ class QuickSettingsBodyTest {
     fun tappingARowFiresItsTapAction() {
         val actions = mutableListOf<RowAction>()
         body(onRowAction = { actions += it })
-        robot.tapRow(RowIds.DND)
+        composeRule.onNodeWithTag("row_${RowIds.DND}").performClick()
         assertEquals(listOf(RowAction.Toggle(RowIds.DND)), actions)
     }
 
@@ -116,7 +136,7 @@ class QuickSettingsBodyTest {
     fun downMovesSelectionThroughSections() {
         val moved = mutableListOf<Int>()
         body(onSelectedIndexChange = { moved += it })
-        robot.moveSelectionDown()
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
         assertEquals(listOf(1), moved)
     }
 }

@@ -1,16 +1,22 @@
 package com.crowleysimon.panel
 
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.view.KeyEvent
 import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.panel.media.MediaSessionSource
 import com.crowleysimon.panel.media.NowPlayingState
+import com.crowleysimon.panel.notifications.NotificationItem
 import com.crowleysimon.panel.notifications.NotificationRepository
 import com.crowleysimon.panel.panel.PanelActivity
 import com.crowleysimon.panel.testing.FakeMediaSessionSource
 import com.crowleysimon.panel.testing.assertConsumed
+import com.crowleysimon.panel.testing.robots.NotificationsRobot
 import com.crowleysimon.panel.testing.robots.PanelActivityRobot
-import com.crowleysimon.panel.testing.robots.notifications.NowPlayingFlowRobot
+import com.crowleysimon.panel.testing.robots.SetupRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -43,6 +49,9 @@ class NowPlayingFlowTest {
     @get:Rule(order = 1)
     val panel = PanelActivityRobot()
 
+    private val setup = SetupRobot(panel)
+    private val notifications = NotificationsRobot(panel)
+
     @Inject
     lateinit var mediaSessionSource: MediaSessionSource
 
@@ -55,13 +64,44 @@ class NowPlayingFlowTest {
     private val source: FakeMediaSessionSource
         get() = mediaSessionSource as FakeMediaSessionSource
 
-    private lateinit var nowPlaying: NowPlayingFlowRobot
-
     @Before
     fun setUp() {
         hiltRule.inject()
-        nowPlaying = NowPlayingFlowRobot(panel, source, repository, clock)
     }
+
+    private fun context(): Context = ApplicationProvider.getApplicationContext()
+
+    private fun leaveSetupAndGrantAccess() {
+        setup.leaveSetup()
+        notifications.grantListenerAccess()
+        notifications.awaitEmptyState()
+    }
+
+    private fun item(
+        key: String,
+        title: String,
+        contentIntent: PendingIntent? = null,
+    ) = NotificationItem(
+        key = key,
+        appName = APP_NAME,
+        icon = null,
+        title = title,
+        body = "body of $title",
+        postTime = clock.millis(),
+        contentIntent = contentIntent,
+    )
+
+    private fun seed(vararg items: NotificationItem) {
+        repository.replaceAll(items.toList())
+        panel.waitForIdle()
+    }
+
+    private fun intentFor(title: String): PendingIntent = PendingIntent.getActivity(
+        context(),
+        title.hashCode(),
+        Intent("com.crowleysimon.panel.PROBE", Uri.parse("panel-probe://$title")),
+        PendingIntent.FLAG_IMMUTABLE,
+    )
 
     @Test
     fun activityLifecycleStartsRefreshesAndStopsMediaSessionSource() {
@@ -71,20 +111,22 @@ class NowPlayingFlowTest {
         assertTrue("onStart must start media session observation", startsBefore >= 1)
         assertTrue("onResume must refresh media session state", refreshesBefore >= 1)
 
-        nowPlaying.moveActivityTo(Lifecycle.State.CREATED)
+        panel.moveTo(Lifecycle.State.CREATED)
+        panel.waitForIdle()
         assertTrue("onStop must stop media session observation", source.stopped > stopsBefore)
 
-        nowPlaying.moveActivityTo(Lifecycle.State.RESUMED)
+        panel.moveTo(Lifecycle.State.RESUMED)
+        panel.waitForIdle()
         assertTrue("re-entering onStart must start observation again", source.started > startsBefore)
         assertTrue("re-entering onResume must refresh again", source.refreshes > refreshesBefore)
     }
 
     @Test
     fun nowPlayingRowAppearsAboveEmptyStateAndRespondsToHardwareKeys() {
-        nowPlaying.leaveSetupAndGrantAccess()
-        nowPlaying.assertEmptyStateDisplayed()
+        leaveSetupAndGrantAccess()
+        notifications.assertEmptyStateDisplayed()
 
-        nowPlaying.emitNowPlaying(
+        source.emit(
             NowPlayingState(
                 title = TRACK_TITLE,
                 subtitle = TRACK_SUBTITLE,
@@ -92,29 +134,29 @@ class NowPlayingFlowTest {
                 packageName = PLAYER_PKG,
             ),
         )
-        nowPlaying.awaitNowPlayingFocus()
+        notifications.awaitNowPlayingFocus()
 
-        nowPlaying.assertEmptyStateAbsent()
-        nowPlaying.assertNowPlayingDetails(TRACK_TITLE, TRACK_SUBTITLE)
+        notifications.assertEmptyStateAbsent()
+        notifications.assertNowPlayingDetails(TRACK_TITLE, TRACK_SUBTITLE)
 
-        nowPlaying.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        notifications.confirmFocused()
         assertEquals(1, source.playPauseToggles)
 
-        nowPlaying.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        notifications.dismissFocused()
         assertEquals(1, source.skipBacks)
 
-        nowPlaying.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        notifications.undoFocused()
         assertEquals(1, source.skipForwards)
 
-        val starConsumed = nowPlaying.dispatchPanelKey(KeyEvent.KEYCODE_STAR)
+        val starConsumed = panel.dispatchKey(KeyEvent.KEYCODE_STAR)
         assertConsumed(starConsumed, "Star key on focused Now Playing row")
         assertEquals(1, source.opens)
     }
 
     @Test
     fun heldCenterKeyOnNowPlayingTogglesPlayPauseOnce() {
-        nowPlaying.leaveSetupAndGrantAccess()
-        nowPlaying.emitNowPlaying(
+        leaveSetupAndGrantAccess()
+        source.emit(
             NowPlayingState(
                 title = TRACK_TITLE,
                 subtitle = null,
@@ -122,9 +164,9 @@ class NowPlayingFlowTest {
                 packageName = PLAYER_PKG,
             ),
         )
-        nowPlaying.awaitNowPlayingFocus()
+        notifications.awaitNowPlayingFocus()
 
-        nowPlaying.holdHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER, repeats = 3)
+        notifications.holdConfirmFocused(repeats = 3)
 
         assertEquals(
             "a held centre press on Now Playing must toggle play/pause only once",
@@ -135,8 +177,8 @@ class NowPlayingFlowTest {
 
     @Test
     fun movingFocusToNotificationDeactivatesStarOverrideAndSwitchesHints() {
-        nowPlaying.leaveSetupAndGrantAccess()
-        nowPlaying.emitNowPlaying(
+        leaveSetupAndGrantAccess()
+        source.emit(
             NowPlayingState(
                 title = TRACK_TITLE,
                 subtitle = TRACK_SUBTITLE,
@@ -144,15 +186,15 @@ class NowPlayingFlowTest {
                 packageName = PLAYER_PKG,
             ),
         )
-        nowPlaying.awaitNowPlayingFocus()
-        nowPlaying.seed("a" to ALPHA)
-        nowPlaying.assertNowPlayingSelected()
+        notifications.awaitNowPlayingFocus()
+        seed(item("a", ALPHA))
+        notifications.assertNowPlayingSelected()
 
         // Playing state advertises Pause + Back + Forward + Open (*).
-        nowPlaying.assertPlayingHints()
+        notifications.assertPlayingHintsDisplayed()
 
         // Paused state switches the OK hint from Pause to Play.
-        nowPlaying.emitNowPlaying(
+        source.emit(
             NowPlayingState(
                 title = TRACK_TITLE,
                 subtitle = TRACK_SUBTITLE,
@@ -160,34 +202,34 @@ class NowPlayingFlowTest {
                 packageName = PLAYER_PKG,
             ),
         )
-        nowPlaying.awaitPlayHint()
-        nowPlaying.assertPlayHintDisplayed()
+        notifications.awaitPlayHint()
+        notifications.assertPlayHintDisplayed()
 
         // Moving down to the notification row restores notification hints and clears the * override.
-        nowPlaying.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        nowPlaying.assertNotificationSelected("a")
-        nowPlaying.assertPlayHintAbsent()
-        nowPlaying.assertDismissHintDisplayed()
+        notifications.selectNext()
+        notifications.assertNotificationSelected("a")
+        notifications.assertPlayHintAbsent()
+        notifications.assertDismissHintDisplayed()
 
-        nowPlaying.pressHardwareKey(KeyEvent.KEYCODE_STAR)
+        panel.pressKey(KeyEvent.KEYCODE_STAR)
         assertEquals("Star must not open player when focused on a notification", 0, source.opens)
 
-        nowPlaying.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        notifications.dismissFocused()
         assertEquals(setOf("a"), repository.pendingDismissals.value)
         assertEquals("Left on a notification must dismiss, not skip back", 0, source.skipBacks)
     }
 
     @Test
     fun nowPlayingArrivingAtTopKeepsFocusOnCurrentNotificationAndStoppingClampsToFirst() {
-        nowPlaying.leaveSetupAndGrantAccess()
-        nowPlaying.seed("a" to ALPHA, "b" to BETA)
-        nowPlaying.awaitNotificationFocus("a")
-        nowPlaying.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        nowPlaying.assertNotificationSelected("b")
+        leaveSetupAndGrantAccess()
+        seed(item("a", ALPHA), item("b", BETA))
+        notifications.awaitNotificationFocus("a")
+        notifications.selectNext()
+        notifications.assertNotificationSelected("b")
 
         // Media starts playing while the user is focused on Beta; stable key tracking
         // must keep the focus ring on Beta instead of sliding onto Alpha.
-        nowPlaying.emitNowPlaying(
+        source.emit(
             NowPlayingState(
                 title = TRACK_TITLE,
                 subtitle = null,
@@ -195,24 +237,24 @@ class NowPlayingFlowTest {
                 packageName = PLAYER_PKG,
             ),
         )
-        nowPlaying.awaitNowPlayingArrival()
-        nowPlaying.assertNowPlayingDisplayed()
-        nowPlaying.assertNotificationSelected("b")
+        notifications.awaitNowPlayingArrival()
+        notifications.assertNowPlayingDisplayed()
+        notifications.assertNotificationSelected("b")
 
         // Move up to Now Playing, then stop the session: selection clamps cleanly to Alpha.
-        nowPlaying.pressHardwareKey(KeyEvent.KEYCODE_DPAD_UP)
-        nowPlaying.pressHardwareKey(KeyEvent.KEYCODE_DPAD_UP)
-        nowPlaying.assertNowPlayingSelected()
+        notifications.selectPrevious()
+        notifications.selectPrevious()
+        notifications.assertNowPlayingSelected()
 
-        nowPlaying.emitNowPlaying(null)
-        nowPlaying.awaitNowPlayingRemoval()
-        nowPlaying.assertNotificationSelected("a")
+        source.emit(null)
+        notifications.awaitNowPlayingRemoval()
+        notifications.assertNotificationSelected("a")
     }
 
     @Test
     fun digitShortcutsControlNowPlayingAndNotificationsByPosition() {
-        nowPlaying.leaveSetupAndGrantAccess()
-        nowPlaying.emitNowPlaying(
+        leaveSetupAndGrantAccess()
+        source.emit(
             NowPlayingState(
                 title = TRACK_TITLE,
                 subtitle = null,
@@ -220,26 +262,26 @@ class NowPlayingFlowTest {
                 packageName = PLAYER_PKG,
             ),
         )
-        nowPlaying.awaitNowPlayingFocus()
-        nowPlaying.seedWithContentIntent("a", ALPHA)
-        nowPlaying.assertNowPlayingSelected()
+        notifications.awaitNowPlayingFocus()
+        seed(item("a", ALPHA, contentIntent = intentFor(ALPHA)))
+        notifications.assertNowPlayingSelected()
 
         // Digit 2 selects and opens the first notification (shifted below Now Playing).
-        nowPlaying.pressHardwareKey(KeyEvent.KEYCODE_2)
-        nowPlaying.assertNotificationSelected("a")
-        assertEquals(Uri.parse("panel-probe://$ALPHA"), nowPlaying.nextActivityIntent()?.data)
+        notifications.selectDigit(2)
+        notifications.assertNotificationSelected("a")
+        assertEquals(Uri.parse("panel-probe://$ALPHA"), panel.nextAppIntent()?.data)
         assertEquals(0, source.playPauseToggles)
 
         // Digit 1 selects Now Playing and toggles play/pause.
-        nowPlaying.pressHardwareKey(KeyEvent.KEYCODE_1)
-        nowPlaying.assertNowPlayingSelected()
+        notifications.selectDigit(1)
+        notifications.assertNowPlayingSelected()
         assertEquals(1, source.playPauseToggles)
     }
 
     @Test
     fun touchButtonsOnNowPlayingRowDispatchToController() {
-        nowPlaying.leaveSetupAndGrantAccess()
-        nowPlaying.emitNowPlaying(
+        leaveSetupAndGrantAccess()
+        source.emit(
             NowPlayingState(
                 title = TRACK_TITLE,
                 subtitle = TRACK_SUBTITLE,
@@ -247,13 +289,13 @@ class NowPlayingFlowTest {
                 packageName = PLAYER_PKG,
             ),
         )
-        nowPlaying.awaitNowPlayingFocus()
+        notifications.awaitNowPlayingFocus()
 
-        nowPlaying.clickBack()
-        nowPlaying.clickPlayPause()
-        nowPlaying.clickForward()
-        nowPlaying.clickOpenPlayer()
-        nowPlaying.waitForIdle()
+        notifications.clickBackTransport()
+        notifications.clickPlayPauseTransport()
+        notifications.clickForwardTransport()
+        notifications.clickOpenPlayer()
+        panel.waitForIdle()
 
         assertEquals(1, source.skipBacks)
         assertEquals(1, source.playPauseToggles)
@@ -262,6 +304,7 @@ class NowPlayingFlowTest {
     }
 
     private companion object {
+        const val APP_NAME = "ProbeApp"
         const val ALPHA = "Alpha"
         const val BETA = "Beta"
         const val TRACK_TITLE = "Episode 42"

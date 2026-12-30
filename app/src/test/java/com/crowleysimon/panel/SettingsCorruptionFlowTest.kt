@@ -5,7 +5,8 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.panel.di.TestSettingsBinding
 import com.crowleysimon.panel.testing.robots.PanelActivityRobot
-import com.crowleysimon.panel.testing.robots.settings.SettingsActivityRobot
+import com.crowleysimon.panel.testing.robots.SettingsRobot
+import com.crowleysimon.panel.testing.robots.SetupRobot
 import com.crowleysimon.panel.settings.HintBarStyle
 import com.crowleysimon.panel.settings.SettingsStore
 import com.crowleysimon.panel.settings.ThemeMode
@@ -72,7 +73,8 @@ class SettingsCorruptionFlowTest {
     @get:Rule(order = 2)
     val panelActivity = PanelActivityRobot()
 
-    private val settings = SettingsActivityRobot(panelActivity)
+    private val setup = SetupRobot(panelActivity)
+    private val settings = SettingsRobot(panelActivity)
 
     @Inject
     lateinit var settingsStore: SettingsStore
@@ -89,7 +91,7 @@ class SettingsCorruptionFlowTest {
     @Test
     fun aCorruptSettingsFileLoadsDefaultsWithoutCrashingAndIsRepaired() {
         // The launch itself is pinned: the activity rendered from the corrupt file.
-        settings.assertFirstTextDisplayed(string(R.string.title_setup))
+        setup.assertSetupTitleDisplayed()
 
         // Defaults load through the running activity's real store.
         assertEquals(ThemeMode.SYSTEM, runBlocking { settingsStore.themeMode.first() })
@@ -98,7 +100,7 @@ class SettingsCorruptionFlowTest {
         // The production handler replaces the corrupt bytes with defaults.
         val deadline = System.nanoTime() + 10_000_000_000L
         while (System.nanoTime() < deadline && corruptFile.readBytes().contentEquals(CORRUPT_BYTES)) {
-            settings.waitForIdle()
+            panelActivity.waitForIdle()
             Thread.sleep(10)
         }
         assertFalse(
@@ -124,7 +126,7 @@ class SettingsCorruptionFlowTest {
             seen = runBlocking { settingsStore.themeMode.first() }
             if (seen == expected) return
             Thread.sleep(25)
-            settings.waitForIdle()
+            panelActivity.waitForIdle()
         }
         assertEquals("the repaired store must be writable", expected, seen)
     }

@@ -11,7 +11,8 @@ import com.crowleysimon.panel.testing.FakeAudioOps
 import com.crowleysimon.panel.testing.FakeDndOps
 import com.crowleysimon.panel.testing.FakeTorchOps
 import com.crowleysimon.panel.testing.robots.PanelActivityRobot
-import com.crowleysimon.panel.testing.robots.quicksettings.QuickSettingsRobot
+import com.crowleysimon.panel.testing.robots.QuickSettingsRobot
+import com.crowleysimon.panel.testing.robots.SetupRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -50,6 +51,7 @@ class QuickSettingsRowsFlowTest {
     @get:Rule(order = 1)
     val panelRule = PanelActivityRobot()
 
+    private val setup = SetupRobot(panelRule)
     private val quickSettings = QuickSettingsRobot(panelRule)
 
     @Inject
@@ -105,7 +107,7 @@ class QuickSettingsRowsFlowTest {
             RowIds.VOLUME_NOTIFICATION to VolumeStream.NOTIFICATION,
             RowIds.VOLUME_ALARM to VolumeStream.ALARM,
         )
-        quickSettings.leaveSetup()
+        setup.leaveSetup()
         quickSettings.openQuickSettings()
 
         // The four volume rows are consecutive, so the walk is one step each, and
@@ -161,7 +163,7 @@ class QuickSettingsRowsFlowTest {
 
         assertEquals(
             Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS,
-            quickSettings.nextAppStartedIntentOnUiThread()?.action,
+            quickSettings.nextAppStartedIntent()?.action,
         )
         assertFalse("nothing may be switched without the grant", (dnd as FakeDndOps).active)
     }

@@ -7,8 +7,9 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.crowleysimon.panel.testing.robots.NotificationsRobot
 import com.crowleysimon.panel.testing.robots.PanelActivityRobot
-import com.crowleysimon.panel.testing.robots.settings.SettingsActivityRobot
+import com.crowleysimon.panel.testing.robots.SettingsRobot
 import com.crowleysimon.panel.settings.RowIds
 import com.crowleysimon.panel.settings.SettingsStore
 import com.crowleysimon.panel.settings.ThemeMode
@@ -55,7 +56,8 @@ class SettingsEffectsFlowTest {
     @get:Rule(order = 1)
     val panelActivity = PanelActivityRobot()
 
-    private val settings = SettingsActivityRobot(panelActivity)
+    private val notifications = NotificationsRobot(panelActivity)
+    private val settings = SettingsRobot(panelActivity)
 
     @Inject
     lateinit var settingsStore: SettingsStore
@@ -145,9 +147,9 @@ class SettingsEffectsFlowTest {
 
         // The failed jump clears the own-jump flag, so a later interruption drops the
         // pushed screen like any other instead of stranding the user on it.
-        settings.interruptAndResume()
-        settings.assertTextAbsent(THEME_ROW)
-        settings.assertFirstTextDisplayed(string(R.string.title_notifications))
+        panelActivity.interruptAndResume()
+        settings.assertThemeRowAbsent()
+        notifications.assertNotificationsTitleDisplayed()
     }
 
     @Test
@@ -188,7 +190,7 @@ class SettingsEffectsFlowTest {
         awaitTheme(ThemeMode.LIGHT)
         awaitNightMode(UiModeManager.MODE_NIGHT_NO)
         // Let the modeled relaunches the change caused drain.
-        settings.waitForIdle()
+        panelActivity.waitForIdle()
 
         // Everything from the first NO onwards is the persisted-LIGHT regime. If AUTO
         // appears there, every creation bounces No -> Auto -> No and the panel
@@ -227,7 +229,7 @@ class SettingsEffectsFlowTest {
 
     private fun relaunchOnce() {
         if (relaunches >= RELAUNCH_MODEL_CAP) return
-        settings.recreateActiveActivity { relaunches++ }
+        panelActivity.recreateActiveActivity { relaunches++ }
     }
 
     /**
@@ -238,7 +240,7 @@ class SettingsEffectsFlowTest {
         val uiMode = context().getSystemService(UiModeManager::class.java)
         val deadline = System.nanoTime() + STORE_TIMEOUT_NANOS
         while (System.nanoTime() < deadline && shadowOf(uiMode).applicationNightMode != expected) {
-            settings.waitForIdle()
+            panelActivity.waitForIdle()
             Thread.sleep(10)
         }
         assertEquals(
@@ -260,13 +262,12 @@ class SettingsEffectsFlowTest {
             seen = runBlocking { settingsStore.themeMode.first() }
             if (seen == expected) return
             Thread.sleep(25)
-            settings.waitForIdle()
+            panelActivity.waitForIdle()
         }
         assertEquals("the theme must reach the real DataStore", expected, seen)
     }
 
     private companion object {
-        const val THEME_ROW = "1 Theme"
         const val STORE_TIMEOUT_NANOS = 10_000_000_000L
         const val RELAUNCH_MODEL_CAP = 8
 

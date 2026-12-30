@@ -1,8 +1,19 @@
 package com.crowleysimon.panel.ui.screens.notifications
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import com.crowleysimon.panel.notifications.NotificationItem
-import com.crowleysimon.panel.testing.robots.ScreenTestHarness
-import com.crowleysimon.panel.testing.robots.notifications.NotificationsBodyRobot
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -13,60 +24,89 @@ import org.robolectric.RobolectricTestRunner
 class NotificationsBodyTest {
 
     @get:Rule
-    val screen = ScreenTestHarness()
+    val composeRule = createComposeRule()
 
-    private val notifications = NotificationsBodyRobot(screen)
+    private fun item(key: String, title: String) = NotificationItem(
+        key = key,
+        appName = "TestApp",
+        icon = null,
+        title = title,
+        body = "body-$key",
+        postTime = System.currentTimeMillis(),
+    )
+
+    private fun body(
+        items: List<NotificationItem>,
+        selectedIndex: Int = 0,
+        pendingKeys: Set<String> = emptySet(),
+        now: Long = System.currentTimeMillis(),
+        accessGranted: Boolean = true,
+        onSelectedIndexChange: (Int) -> Unit = {},
+        onOpen: (NotificationItem) -> Unit = {},
+        onDismiss: (NotificationItem) -> Unit = {},
+        onUndo: (NotificationItem) -> Unit = {},
+        onRequestAccess: () -> Unit = {},
+    ) {
+        composeRule.setContent {
+            MaterialTheme {
+                NotificationsBody(
+                    items = items,
+                    selectedIndex = selectedIndex,
+                    pendingKeys = pendingKeys,
+                    now = now,
+                    accessGranted = accessGranted,
+                    onSelectedIndexChange = onSelectedIndexChange,
+                    onOpen = onOpen,
+                    onDismiss = onDismiss,
+                    onUndo = onUndo,
+                    onRequestAccess = onRequestAccess,
+                )
+            }
+        }
+    }
 
     @Test
     fun emptyStateShowsMessageAndNextStepHint() {
-        notifications.show(items = emptyList())
-        notifications.assertEmptyState()
+        body(items = emptyList())
+        composeRule.onNodeWithText("No notifications").assertIsDisplayed()
+        composeRule.onNodeWithText("Press Call for Quick settings").assertIsDisplayed()
     }
 
     @Test
     fun missingAccessShowsGrantRowInsteadOfList() {
         var requested = false
-        notifications.show(
-            items = listOf(notifications.item("a", "Alpha")),
+        body(
+            items = listOf(item("a", "Alpha")),
             accessGranted = false,
             onRequestAccess = { requested = true },
         )
-        notifications.assertAccessRow()
-        notifications.requestAccess()
+        composeRule.onNodeWithText("1 Notification access").assertIsDisplayed()
+        composeRule.onNodeWithTag("notifications_access_row").performClick()
         assertEquals(true, requested)
     }
 
     @Test
     fun numberedTitleAndTapRouteToOpen() {
         var opened: NotificationItem? = null
-        notifications.show(
-            items = listOf(notifications.item("a", "Alpha")),
-            onOpen = { opened = it },
-        )
-        notifications.assertTitle("1 Alpha")
-        notifications.clickNotification("a")
+        body(items = listOf(item("a", "Alpha")), onOpen = { opened = it })
+        composeRule.onNodeWithText("1 Alpha").assertIsDisplayed()
+        composeRule.onNodeWithTag("notif_a").performClick()
         assertEquals("a", opened?.key)
     }
 
     @Test
     fun longPressDismisses() {
         var dismissed: NotificationItem? = null
-        notifications.show(
-            items = listOf(notifications.item("a", "Alpha")),
-            onDismiss = { dismissed = it },
-        )
-        notifications.longPressNotification("a")
+        body(items = listOf(item("a", "Alpha")), onDismiss = { dismissed = it })
+        composeRule.onNodeWithTag("notif_a").performTouchInput { longClick() }
         assertEquals("a", dismissed?.key)
     }
 
     @Test
     fun swipeDismisses() {
         var dismissed: NotificationItem? = null
-        notifications.show(
-            items = listOf(notifications.item("a", "Alpha")),
-            onDismiss = { dismissed = it },
-        )
-        notifications.swipeNotificationLeft("a")
+        body(items = listOf(item("a", "Alpha")), onDismiss = { dismissed = it })
+        composeRule.onNodeWithTag("notif_a").performTouchInput { swipeLeft() }
         assertEquals("a", dismissed?.key)
     }
 
@@ -74,14 +114,14 @@ class NotificationsBodyTest {
     fun pendingRowShowsHintAndTapUndoesInsteadOfOpening() {
         var undone: NotificationItem? = null
         var opened: NotificationItem? = null
-        notifications.show(
-            items = listOf(notifications.item("a", "Alpha")),
+        body(
+            items = listOf(item("a", "Alpha")),
             pendingKeys = setOf("a"),
             onUndo = { undone = it },
             onOpen = { opened = it },
         )
-        notifications.assertPendingUndoHint()
-        notifications.clickNotification("a")
+        composeRule.onNodeWithText("Dismissed — press → to undo").assertIsDisplayed()
+        composeRule.onNodeWithTag("notif_a").performClick()
         assertEquals("a", undone?.key)
         assertEquals(null, opened)
     }
@@ -89,59 +129,67 @@ class NotificationsBodyTest {
     @Test
     fun shrinkClampsSelectionBackIntoRange() {
         var clampedTo = -1
-        notifications.showShrinkable(
-            items = listOf(notifications.item("a", "Alpha"), notifications.item("b", "Beta")),
-            selectedIndex = 1,
-            onSelectedIndexChange = { clampedTo = it },
-        )
-        notifications.assertTitle("1 Alpha")
-        notifications.removeItemAt(1) // list shrinks under the selection
+        val items = androidx.compose.runtime.mutableStateListOf<NotificationItem>()
+        items.addAll(listOf(item("a", "Alpha"), item("b", "Beta")))
+        composeRule.setContent {
+            MaterialTheme {
+                NotificationsBody(
+                    items = items,
+                    selectedIndex = 1,
+                    pendingKeys = emptySet(),
+                    now = System.currentTimeMillis(),
+                    accessGranted = true,
+                    onSelectedIndexChange = { clampedTo = it },
+                    onOpen = {},
+                    onDismiss = {},
+                    onUndo = {},
+                    onRequestAccess = {},
+                )
+            }
+        }
+        composeRule.onNodeWithText("1 Alpha").assertIsDisplayed()
+        items.removeAt(1)                       // list shrinks under the selection
+        composeRule.waitForIdle()
         assertEquals(0, clampedTo)
     }
 
     @Test
     fun leftKeyDismissesTheFocusedRow() {
         var dismissed: NotificationItem? = null
-        notifications.show(
-            items = listOf(notifications.item("a", "Alpha")),
-            onDismiss = { dismissed = it },
-        )
-        notifications.pressLeft()
+        body(items = listOf(item("a", "Alpha")), onDismiss = { dismissed = it })
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
         assertEquals("a", dismissed?.key)
     }
 
     @Test
     fun leftKeyOnAPendingRowDoesNotDismissAgain() {
         var dismissed: NotificationItem? = null
-        notifications.show(
-            items = listOf(notifications.item("a", "Alpha")),
+        body(
+            items = listOf(item("a", "Alpha")),
             pendingKeys = setOf("a"),
             onDismiss = { dismissed = it },
         )
-        notifications.pressLeft()
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
         assertEquals(null, dismissed)
     }
 
     @Test
     fun rightKeyUndoesThePendingRow() {
         var undone: NotificationItem? = null
-        notifications.show(
-            items = listOf(notifications.item("a", "Alpha")),
+        body(
+            items = listOf(item("a", "Alpha")),
             pendingKeys = setOf("a"),
             onUndo = { undone = it },
         )
-        notifications.pressRight()
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
         assertEquals("a", undone?.key)
     }
 
     @Test
     fun centerKeyOpensTheFocusedRow() {
         var opened: NotificationItem? = null
-        notifications.show(
-            items = listOf(notifications.item("a", "Alpha")),
-            onOpen = { opened = it },
-        )
-        notifications.pressCenter()
+        body(items = listOf(item("a", "Alpha")), onOpen = { opened = it })
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
         assertEquals("a", opened?.key)
     }
 
@@ -149,13 +197,13 @@ class NotificationsBodyTest {
     fun centerKeyOnAPendingRowUndoesInsteadOfOpening() {
         var undone: NotificationItem? = null
         var opened: NotificationItem? = null
-        notifications.show(
-            items = listOf(notifications.item("a", "Alpha")),
+        body(
+            items = listOf(item("a", "Alpha")),
             pendingKeys = setOf("a"),
             onUndo = { undone = it },
             onOpen = { opened = it },
         )
-        notifications.pressCenter()
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
         assertEquals("a", undone?.key)
         assertEquals(null, opened)
     }

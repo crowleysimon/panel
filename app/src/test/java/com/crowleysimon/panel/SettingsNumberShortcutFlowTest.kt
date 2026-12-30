@@ -8,7 +8,8 @@ import com.crowleysimon.panel.settings.SettingsStore
 import com.crowleysimon.panel.settings.ThemeMode
 import com.crowleysimon.panel.testing.nextAppStartedIntent
 import com.crowleysimon.panel.testing.robots.PanelActivityRobot
-import com.crowleysimon.panel.testing.robots.SettingsNumberShortcutRobot
+import com.crowleysimon.panel.testing.robots.SettingsRobot
+import com.crowleysimon.panel.testing.robots.SetupRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -52,7 +53,8 @@ class SettingsNumberShortcutFlowTest {
     @get:Rule(order = 1)
     val panelActivity = PanelActivityRobot()
 
-    private val shortcuts = SettingsNumberShortcutRobot(panelActivity)
+    private val setup = SetupRobot(panelActivity)
+    private val settings = SettingsRobot(panelActivity)
 
     @Inject
     lateinit var settingsStore: SettingsStore
@@ -70,67 +72,67 @@ class SettingsNumberShortcutFlowTest {
 
     @Test
     fun aDigitOnAJumpRowActsOnThatRowAndNotOnTheRowSelectedBefore() {
-        shortcuts.openSettings()
+        settings.openSettingsFromSetup()
         // Six downs: row 6 is "7 Open panel setup →", a JumpRow too. A confirmation
         // routed through the stale selection would therefore *do* something —
         // push Setup — which is exactly the failure being pinned.
-        shortcuts.moveDown(6)
+        settings.moveDown(6)
         // The list-focus wait only proves the list is live. The stale-index bug has
         // an observable consequence only if the walk really landed on PANEL_SETUP
         // (a JumpRow): were it a ChoiceRow, the stale path would be inert and the
         // test would pass under the very bug it exists to catch. Assert the
         // selection itself.
-        shortcuts.assertTagSelected("row_${RowIds.PANEL_SETUP}")
+        settings.assertRowSelected(RowIds.PANEL_SETUP)
 
-        shortcuts.pressDigitThree()
+        settings.pressDigit(3)
 
         // Wi-Fi is the consequence the pressed digit named.
         assertEquals(Settings.ACTION_WIFI_SETTINGS, nextAppIntent()?.action)
         // ...and the row it must *not* have opened.
-        shortcuts.assertFirstTextAbsent("Panel setup")
+        setup.assertSetupTitleAbsent()
     }
 
     @Test
     fun aDigitOnAJumpRowActsFromTheFirstRowWhereACentrePressWouldBeInert() {
-        shortcuts.openSettings()
+        settings.openSettingsFromSetup()
         // The selection is still on Theme, a ChoiceRow whose centre press routes
         // to null. So the stale path is a silent no-op here and the fixed path is
         // the only one that can start an intent at all.
-        shortcuts.awaitSettingsTheme()
+        settings.awaitSettingsFocus()
 
-        shortcuts.pressDigitThree()
+        settings.pressDigit(3)
 
         assertEquals(Settings.ACTION_WIFI_SETTINGS, nextAppIntent()?.action)
     }
 
     @Test
     fun aDigitStillOnlyMovesTheSelectionForARowItCannotActivate() {
-        shortcuts.openSettings()
-        shortcuts.awaitSettingsTheme()
+        settings.openSettingsFromSetup()
+        settings.awaitSettingsFocus()
         // Start on another row, so "the selection moved" is observable: pressing
         // "1" while row 1 is already selected cannot show a move.
-        shortcuts.moveDown()
+        settings.moveDown()
 
         // "1" is the Theme ChoiceRow. A centre press on a ChoiceRow is inert, so
         // the shortcut must move the focus to Theme and nothing else — pinning the
         // half of the behaviour that is *not* "always act on the pressed row".
-        shortcuts.pressDigitOne()
+        settings.pressDigit(1)
         assertNull("a ChoiceRow has no centre action to run", nextAppIntent())
 
         // The move is observable through the row it moved to: a Right now cycles
         // the Theme. Had the selection stayed on row 2, that Right would have
         // cycled the Hint bar style instead and the theme would not have changed.
-        shortcuts.cycleSelectedRowRight()
+        settings.cycleChoiceForward()
         awaitTheme(ThemeMode.LIGHT)
     }
 
     @Test
     fun aHeldDigitRunsTheJumpOnce() {
-        shortcuts.openSettings()
-        shortcuts.awaitSettingsTheme()
+        settings.openSettingsFromSetup()
+        settings.awaitSettingsFocus()
 
         // Initial press plus three auto-repeats, each its own main-loop message.
-        shortcuts.holdDigitThree(repeats = 3)
+        settings.holdDigit(3, repeats = 3)
 
         assertEquals(Settings.ACTION_WIFI_SETTINGS, nextAppIntent()?.action)
         assertNull("a held digit must not re-run the jump once per repeat", nextAppIntent())

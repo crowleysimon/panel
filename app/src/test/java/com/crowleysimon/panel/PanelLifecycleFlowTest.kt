@@ -1,22 +1,23 @@
 package com.crowleysimon.panel
 
-import android.content.Context
-import android.provider.Settings
+import android.view.KeyEvent
 import androidx.lifecycle.Lifecycle
-import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.panel.di.TestAppModule
 import com.crowleysimon.panel.notifications.NotificationItem
 import com.crowleysimon.panel.notifications.NotificationRepository
 import com.crowleysimon.panel.settings.DndOps
 import com.crowleysimon.panel.settings.RowIds
 import com.crowleysimon.panel.testing.FakeDndOps
-import com.crowleysimon.panel.testing.robots.activity.PanelLifecycleRobot
+import com.crowleysimon.panel.testing.robots.NotificationsRobot
+import com.crowleysimon.panel.testing.robots.PanelActivityRobot
+import com.crowleysimon.panel.testing.robots.QuickSettingsRobot
+import com.crowleysimon.panel.testing.robots.SettingsRobot
+import com.crowleysimon.panel.testing.robots.SetupRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import java.time.Clock
 import javax.inject.Inject
-import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -43,7 +44,12 @@ class PanelLifecycleFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val panel = PanelLifecycleRobot()
+    val panel = PanelActivityRobot.withoutCategory()
+
+    private val setup = SetupRobot(panel)
+    private val notifications = NotificationsRobot(panel)
+    private val quickSettings = QuickSettingsRobot(panel)
+    private val settings = SettingsRobot(panel)
 
     @Inject
     lateinit var repository: NotificationRepository
@@ -59,10 +65,6 @@ class PanelLifecycleFlowTest {
         hiltRule.inject()
     }
 
-    private fun context(): Context = ApplicationProvider.getApplicationContext()
-
-    private fun string(id: Int): String = context().getString(id)
-
     private fun seed(vararg items: NotificationItem) {
         repository.replaceAll(items.toList())
         panel.waitForIdle()
@@ -77,45 +79,35 @@ class PanelLifecycleFlowTest {
         postTime = clock.millis(),
     )
 
-    private fun grantListenerAccess() {
-        Settings.Secure.putString(
-            context().contentResolver,
-            "enabled_notification_listeners",
-            "${context().packageName}/$INTERCEPTOR_CLASS",
-        )
-        panel.interruptAndResume()
-    }
-
     @Test
     fun aCategoryLessCreateLandsOnNotificationsInsteadOfSetup() {
-        panel.assertFirstTextDisplayed(string(R.string.title_notifications))
-        panel.assertAbsent(string(R.string.title_setup))
+        notifications.assertNotificationsTitleDisplayed()
+        setup.assertSetupTitleAbsent()
     }
 
     @Test
     fun anInterruptionWhileQuickSettingsIsFlippedResetsThePage() {
-        panel.pressCall()
-        panel.assertFirstTextDisplayed(string(R.string.title_quick_settings))
+        panel.pressKey(KeyEvent.KEYCODE_CALL)
+        quickSettings.assertQuickSettingsTitleDisplayed()
 
         panel.interruptAndResume()
 
-        panel.assertFirstTextDisplayed(string(R.string.title_notifications))
-        panel.assertAbsent(string(R.string.title_quick_settings))
+        notifications.assertNotificationsTitleDisplayed()
+        quickSettings.assertQuickSettingsTitleAbsent()
     }
 
     @Test
     fun anOwnJumpFromSettingsSurvivesAnInterruption() {
-        panel.pressPound()
-        panel.awaitListFocus("row_${RowIds.THEME}")
-        panel.pressDown(2)
-        panel.assertSelected("row_${RowIds.JUMP_WIFI}")
+        settings.openSettings()
+        settings.moveDown(2)
+        settings.assertRowSelected(RowIds.JUMP_WIFI)
 
-        panel.pressCenter()   // own jump
+        settings.activateRow()   // own jump
 
         panel.interruptAndResume()
 
         // The pushed Settings screen is still on the stack, not dropped to the root.
-        panel.assertFirstTextDisplayed(THEME_ROW)
+        settings.assertThemeRowDisplayed()
     }
 
     @Test
@@ -123,58 +115,57 @@ class PanelLifecycleFlowTest {
         (dnd as FakeDndOps).access = false
         panel.interruptAndResume()                                        // rebuild rows without the grant
 
-        panel.pressCall()
-        panel.awaitListFocus("row_${RowIds.BRIGHTNESS}")
-        panel.pressDown(FOUR_DOWNS)
-        panel.assertSelected("row_${RowIds.DND}")
+        quickSettings.openQuickSettings()
+        quickSettings.walkToRow(RowIds.DND)
+        quickSettings.assertRowSelected(RowIds.DND)
 
-        panel.pressCenter()   // own jump to the grant
+        quickSettings.activateSelectedRow()   // own jump to the grant
 
         panel.interruptAndResume()
 
-        panel.assertFirstTextDisplayed(string(R.string.title_quick_settings))
+        quickSettings.assertQuickSettingsTitleDisplayed()
     }
 
     @Test
     fun aNewIntentRelaunchFlipsTheVisiblePanelOnceAndDebouncesTheSecondPress() {
-        panel.assertFirstTextDisplayed(string(R.string.title_notifications))
+        notifications.assertNotificationsTitleDisplayed()
 
         panel.relaunchWithNewIntent()
-        panel.assertFirstTextDisplayed(string(R.string.title_quick_settings))
+        quickSettings.assertQuickSettingsTitleDisplayed()
 
         // The production 300 ms debounce against the fixed graph clock: the second
         // press at the same instant is swallowed.
         panel.relaunchWithNewIntent()
-        panel.assertFirstTextDisplayed(string(R.string.title_quick_settings))
+        quickSettings.assertQuickSettingsTitleDisplayed()
     }
 
     @Test
     fun aNewIntentRelaunchPopsSettingsSoThePageFlipIsVisible() {
-        panel.pressPound()
-        panel.assertFirstTextDisplayed(THEME_ROW)
+        panel.pressKey(KeyEvent.KEYCODE_POUND)
+        settings.assertThemeRowDisplayed()
 
         panel.relaunchWithNewIntent()
 
-        panel.assertFirstTextDisplayed(string(R.string.title_quick_settings))
-        panel.assertAbsent(THEME_ROW)
+        quickSettings.assertQuickSettingsTitleDisplayed()
+        settings.assertThemeRowAbsent()
     }
 
     @Test
     fun aNewIntentRelaunchWhilePausedFlipsTheVisiblePanel() {
-        panel.assertFirstTextDisplayed(string(R.string.title_notifications))
+        notifications.assertNotificationsTitleDisplayed()
 
         // A singleTask relaunch of the resumed activity pauses it, delivers the new
         // intent and resumes it: onPause -> onNewIntent -> onResume (no onStop).
         // The pause must not reset the session, or the intent cannot flip it.
         panel.relaunchWhilePaused()
 
-        panel.assertFirstTextDisplayed(string(R.string.title_quick_settings))
+        quickSettings.assertQuickSettingsTitleDisplayed()
     }
 
     @Test
     fun aNewIntentWhileStoppedIsAFreshSummonNotAFlip() {
         panel.relaunchWithNewIntent()
-        panel.assertFirstTextDisplayed(string(R.string.title_quick_settings))
+        quickSettings.assertQuickSettingsTitleDisplayed()
 
         // Move past the 300 ms debounce so it cannot mask the visibility guard.
         TestAppModule.clock.advanceByMillis(400)
@@ -183,31 +174,29 @@ class PanelLifecycleFlowTest {
         panel.moveTo(Lifecycle.State.RESUMED)
         panel.waitForIdle()
 
-        panel.assertFirstTextDisplayed(string(R.string.title_notifications))
+        notifications.assertNotificationsTitleDisplayed()
     }
 
     @Test
     fun eachRootPageKeepsItsSelectionAcrossAFlip() {
-        grantListenerAccess()
+        notifications.grantListenerAccess()
         seed(item("a", ALPHA), item("b", BETA), item("c", GAMMA))
-        panel.awaitListFocus("notif_a")
-        panel.pressDown(2)
-        panel.assertSelected("notif_c")
+        notifications.awaitNotificationFocus("a")
+        notifications.selectNext()
+        notifications.selectNext()
+        notifications.assertNotificationSelected("c")
 
         TestAppModule.clock.advanceByMillis(400)
-        panel.pressCall()          // flip to Quick settings
-        panel.assertFirstTextDisplayed(string(R.string.title_quick_settings))
+        panel.pressKey(KeyEvent.KEYCODE_CALL)          // flip to Quick settings
+        quickSettings.assertQuickSettingsTitleDisplayed()
 
         TestAppModule.clock.advanceByMillis(400)
-        panel.pressCall()          // flip back
+        panel.pressKey(KeyEvent.KEYCODE_CALL)          // flip back
 
-        panel.assertSelected("notif_c")
+        notifications.assertNotificationSelected("c")
     }
 
     private companion object {
-        const val INTERCEPTOR_CLASS = "com.crowleysimon.panel.key.KeyInterceptor"
-        const val THEME_ROW = "1 Theme"
-        const val FOUR_DOWNS = 4
         const val ALPHA = "Alpha"
         const val BETA = "Beta"
         const val GAMMA = "Gamma"
