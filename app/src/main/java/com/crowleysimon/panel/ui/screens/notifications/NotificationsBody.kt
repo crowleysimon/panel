@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -511,7 +512,12 @@ private fun NotificationIcon(item: NotificationItem) {
             remember(icon) { runCatching { icon.toBitmap() }.getOrNull()?.asImageBitmap() }
         }
         if (bitmap != null) {
-            Image(bitmap = bitmap, contentDescription = null)
+            Image(
+                bitmap = bitmap,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onPrimaryContainer),
+            )
         } else {
             Text(
                 text = fallback,
