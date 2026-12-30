@@ -125,12 +125,10 @@ class PanelKeyFlowTest {
     @Test
     fun theHeaderShowsTheTimeFromTheClockOnTheGraph() {
         leaveSetup()
-        // ScreenHeader renders its subtitle as "  $subtitle" — two leading spaces,
-        // deliberately, in all eight apps.
+        // v2 removes the redundant HH:mm clock subtitle from ScreenHeader.
         val clockTime = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(clock.millis()))
-        composeRule.onAllNodesWithText("  $clockTime", substring = true)
-            .onFirst()
-            .assertIsDisplayed()
+        composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst().assertIsDisplayed()
+        composeRule.onAllNodesWithText(clockTime, substring = true).assertCountEquals(0)
     }
 
     @Test

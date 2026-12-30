@@ -157,22 +157,13 @@ class NotificationsNowPlayingTest {
             }
         }
 
-        // Focused on Now Playing (index 0): Pause / Back / Forward hints
-        composeRule.onNodeWithText("Pause").assertIsDisplayed()
-        composeRule.onNodeWithText("Back").assertIsDisplayed()
-        composeRule.onNodeWithText("Forward").assertIsDisplayed()
-        composeRule.onNodeWithText("Pause").performClick()
-        composeRule.onNodeWithText("Back").performClick()
-        composeRule.onNodeWithText("Forward").performClick()
-        assertEquals(1, playPauseCount)
-        assertEquals(1, backCount)
-        assertEquals(1, forwardCount)
-
-        // Move down to the notification (index 1): Open / Dismiss hints
-        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        // v2 3-zone SoftkeyBar shows * Open on Now Playing (inline row buttons own play/skip).
         composeRule.onNodeWithText("Open").assertIsDisplayed()
+        composeRule.onNodeWithText("Dismiss").assertDoesNotExist()
+
+        // Move down to the notification (index 1): ← Dismiss replaces * Open.
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.onNodeWithText("Open").assertDoesNotExist()
         composeRule.onNodeWithText("Dismiss").assertIsDisplayed()
-        composeRule.onNodeWithText("Open").performClick()
-        assertEquals(listOf("n1"), opened)
     }
 }

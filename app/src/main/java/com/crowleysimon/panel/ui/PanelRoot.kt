@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -29,7 +28,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import com.crowleysimon.panel.R
 import com.crowleysimon.panel.media.NowPlayingState
@@ -47,9 +45,11 @@ import com.crowleysimon.panel.panel.settingsKeyHandler
 import com.crowleysimon.panel.setup.SetupOutcome
 import com.crowleysimon.panel.state.PanelPage
 import com.crowleysimon.panel.state.PanelUiState
-import com.crowleysimon.family.ui.components.Hint
-import com.crowleysimon.family.ui.components.HintBar
 import com.crowleysimon.family.ui.components.ScreenHeader
+import com.crowleysimon.family.ui.components.Softkey
+import com.crowleysimon.family.ui.components.SoftkeyBar
+import com.crowleysimon.family.ui.components.UndoStrip
+import com.crowleysimon.family.ui.theme.FamilyMotion
 import com.crowleysimon.panel.ui.nav.AppController
 import com.crowleysimon.panel.ui.nav.HardwareKey
 import com.crowleysimon.panel.ui.nav.Navigator
@@ -60,8 +60,6 @@ import com.crowleysimon.panel.ui.screens.notifications.NotificationsBody
 import com.crowleysimon.panel.ui.screens.quicksettings.QuickSettingsBody
 import com.crowleysimon.panel.ui.screens.settings.SettingsScreen
 import com.crowleysimon.panel.ui.screens.setup.SetupScreen
-import java.text.SimpleDateFormat
-import java.util.Date
 
 @Composable
 fun PanelRoot(
@@ -119,8 +117,8 @@ fun PanelRoot(
         notificationsKey = notificationRowKeys.getOrNull(next)
     }
 
-    val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
-    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val spatial = FamilyMotion.fastSpec<IntOffset>()
+    val effects = FamilyMotion.fastSpec<Float>()
     val stateHolder = rememberSaveableStateHolder()
 
     // Edge-to-edge is enabled in PanelActivity; pad the content once at the
@@ -218,7 +216,6 @@ private fun PanelBranch(
     onOpenPlayer: () -> Unit,
     controller: AppController,
 ) {
-    val locale = LocalLocale.current.platformLocale
     val focusedNowPlaying = accessGranted && nowPlaying != null && notificationsIndex == 0
     val focusedNotification = if (nowPlaying != null) {
         if (notificationsIndex == 0) null else notifications.getOrNull(notificationsIndex - 1)
@@ -227,6 +224,8 @@ private fun PanelBranch(
     }
     val focusedNotificationPending =
         focusedNotification?.let { it.key in pendingKeys } == true
+    val undoCandidate = focusedNotification?.takeIf { it.key in pendingKeys }
+        ?: notifications.firstOrNull { it.key in pendingKeys }
 
     val overrideOwner = remember { Any() }
     SideEffect {
@@ -249,7 +248,6 @@ private fun PanelBranch(
                 if (panel.page == PanelPage.NOTIFICATIONS) R.string.title_notifications
                 else R.string.title_quick_settings,
             ),
-            subtitle = SimpleDateFormat("HH:mm", locale).format(Date(now)),
         )
         Box(Modifier.weight(1f)) {
             when (panel.page) {
@@ -279,65 +277,58 @@ private fun PanelBranch(
                 )
             }
         }
-        val globalHints = listOf(
-            Hint(stringResource(R.string.key_call), stringResource(R.string.common_other_page)) {
-                controller.handleKey(HardwareKey.Call)
-            },
-            Hint("#", stringResource(R.string.common_settings)) {
-                controller.handleKey(HardwareKey.Pound)
-            },
-        )
-        val pageHints = when (panel.page) {
-            PanelPage.NOTIFICATIONS -> if (focusedNowPlaying) {
-                val activeMedia = requireNotNull(nowPlaying)
-                listOf(
-                    Hint(
-                        stringResource(R.string.key_ok),
-                        stringResource(
-                            if (activeMedia.isPlaying) R.string.now_playing_pause else R.string.now_playing_play,
-                        ),
-                    ) { onTogglePlayPause() },
-                    Hint("←", stringResource(R.string.now_playing_skip_back)) { onSkipBack() },
-                    Hint("→", stringResource(R.string.now_playing_skip_forward)) { onSkipForward() },
-                    Hint("*", stringResource(R.string.hint_open)) { onOpenPlayer() },
-                )
-            } else {
-                listOfNotNull(
-                    when {
-                        !accessGranted -> Hint(stringResource(R.string.key_ok), stringResource(R.string.hint_grant)) {
-                            onRequestNotificationAccess()
-                        }
-                        focusedNotification == null || focusedNotificationPending -> null
-                        else -> Hint(stringResource(R.string.key_ok), stringResource(R.string.hint_open)) {
-                            onOpenNotification(focusedNotification)
-                        }
-                    },
-                    focusedNotification
-                        ?.takeIf { accessGranted && !focusedNotificationPending }
-                        ?.let { Hint("←", stringResource(R.string.hint_dismiss)) { onDismissRequest(it) } },
-                    focusedNotification
-                        ?.takeIf { accessGranted && it.key in pendingKeys }
-                        ?.let { Hint("→", stringResource(R.string.hint_undo)) { onUndoRequest(it) } },
-                )
-            }
-
-            PanelPage.QUICK_SETTINGS -> listOfNotNull(
-                // Jump rows only respond to OK, so only advertise arrows for
-                // the rows that actually step or cycle on Left/Right.
-                sections.flatMap { it.rows }
-                    .getOrNull(settingsIndex)
-                    ?.takeIf { row -> row is SliderRow || row is ToggleRow || row is ChoiceRow }
-                    ?.let {
-                        Hint("←→", stringResource(R.string.hint_change)) {
-                            val rows = sections.flatMap { it.rows }
-                            val outcome = settingsKeyHandler(rows, settingsIndex, PanelKey.RIGHT)
-                            if (outcome is KeyOutcome.Act && outcome.action is PageAction.Row) {
-                                onRowAction(outcome.action.action)
-                            }
-                        }
-                    },
+        if (panel.page == PanelPage.NOTIFICATIONS && accessGranted && undoCandidate != null) {
+            UndoStrip(
+                message = stringResource(R.string.notifications_dismissed),
+                undoLabel = stringResource(R.string.hint_undo),
+                onUndo = { onUndoRequest(undoCandidate) },
             )
         }
-        HintBar(hints = pageHints + globalHints)
+        val leftSoftkey = Softkey(
+            key = stringResource(R.string.key_call),
+            label = stringResource(R.string.common_other_page),
+        ) {
+            controller.handleKey(HardwareKey.Call)
+        }
+        val rightSoftkey = Softkey(
+            key = "#",
+            label = stringResource(R.string.common_settings),
+        ) {
+            controller.handleKey(HardwareKey.Pound)
+        }
+        val centerSoftkey = when (panel.page) {
+            PanelPage.NOTIFICATIONS -> when {
+                focusedNowPlaying -> Softkey("*", stringResource(R.string.hint_open)) {
+                    onOpenPlayer()
+                }
+                !accessGranted -> Softkey(
+                    stringResource(R.string.key_ok),
+                    stringResource(R.string.hint_grant),
+                ) { onRequestNotificationAccess() }
+                focusedNotification != null && !focusedNotificationPending -> Softkey(
+                    "←",
+                    stringResource(R.string.hint_dismiss),
+                ) { onDismissRequest(focusedNotification) }
+                else -> null
+            }
+
+            PanelPage.QUICK_SETTINGS -> sections.flatMap { it.rows }
+                .getOrNull(settingsIndex)
+                ?.takeIf { row -> row is SliderRow || row is ToggleRow || row is ChoiceRow }
+                ?.let {
+                    Softkey("←→", stringResource(R.string.hint_change)) {
+                        val rows = sections.flatMap { it.rows }
+                        val outcome = settingsKeyHandler(rows, settingsIndex, PanelKey.RIGHT)
+                        if (outcome is KeyOutcome.Act && outcome.action is PageAction.Row) {
+                            onRowAction(outcome.action.action)
+                        }
+                    }
+                }
+        }
+        SoftkeyBar(
+            left = leftSoftkey,
+            center = centerSoftkey,
+            right = rightSoftkey,
+        )
     }
 }

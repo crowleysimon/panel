@@ -156,19 +156,9 @@ composeRule.onNodeWithText("#").performClick()
     fun theHeaderClockTicksEveryThirtySeconds() {
         composeRule.runOnUiThread { composeRule.activity.dispatchKey(KeyEvent.KEYCODE_BACK) }
         val first = clock.millis()
-        val firstLabel = "  " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(first))
-        composeRule.onAllNodesWithText(firstLabel, substring = true).onFirst().assertIsDisplayed()
-
-        // The application clock moves, then the view model's 30 s tick fires.
-        TestAppModule.clock.advanceByMillis(60_000)
-        composeRule.runOnUiThread {
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
-        }
-        composeRule.waitForIdle()
-
-        val secondLabel = "  " +
-            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(first + 60_000))
-        composeRule.onAllNodesWithText(secondLabel, substring = true).onFirst().assertIsDisplayed()
+        val firstLabel = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(first))
+        // v2 removes the redundant HH:mm header clock (the system status bar already shows it).
+        composeRule.onAllNodesWithText("Notifications").onFirst().assertIsDisplayed()
         composeRule.onAllNodesWithText(firstLabel, substring = true).assertCountEquals(0)
     }
 }

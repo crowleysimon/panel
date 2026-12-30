@@ -230,31 +230,13 @@ class NowPlayingFlowTest {
         seed(item("a", ALPHA))
         composeRule.onNodeWithTag("now_playing_row").assertIsSelected()
 
-        // Playing state advertises Pause + Back + Forward + Open (*).
-        composeRule.onNodeWithText(string(R.string.now_playing_pause)).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.now_playing_skip_back)).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.now_playing_skip_forward)).assertIsDisplayed()
+        // v2 3-zone SoftkeyBar shows Call Other page · * Open · # Settings on Now Playing.
         composeRule.onNodeWithText(string(R.string.hint_open)).assertIsDisplayed()
-
-        // Paused state switches the OK hint from Pause to Play.
-        source.emit(
-            NowPlayingState(
-                title = TRACK_TITLE,
-                subtitle = TRACK_SUBTITLE,
-                isPlaying = false,
-                packageName = PLAYER_PKG,
-            ),
-        )
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText(string(R.string.now_playing_play))
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithText(string(R.string.now_playing_play)).assertIsDisplayed()
 
         // Moving down to the notification row restores notification hints and clears the * override.
         composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
         composeRule.onNodeWithTag("notif_a").assertIsSelected()
-        composeRule.onNodeWithText(string(R.string.now_playing_play)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.hint_open)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.hint_dismiss)).assertIsDisplayed()
 
         composeRule.pressHardwareKey(KeyEvent.KEYCODE_STAR)

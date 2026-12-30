@@ -181,7 +181,8 @@ class FocusAndHintsFlowTest {
         composeRule.onNodeWithText("←").performClick()
         assertEquals(setOf("a"), repository.pendingDismissals.value)
 
-        composeRule.onNodeWithText("→").performClick()
+        // v2 opt-in UndoStrip is bound to key 0 and tappable above SoftkeyBar.
+        composeRule.onNodeWithTag("undo-strip").performClick()
         assertEquals(emptySet<String>(), repository.pendingDismissals.value)
     }
 
@@ -221,7 +222,8 @@ class FocusAndHintsFlowTest {
         composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
 
         composeRule.onNodeWithTag("notif_b").assertIsSelected()
-        composeRule.onAllNodesWithText(string(R.string.hint_undo)).assertCountEquals(0)
+        // v2 UndoStrip stays available for the pending dismissal via key 0.
+        composeRule.onNodeWithTag("undo-strip").assertIsDisplayed()
         composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
         assertEquals(
             "Right on a non-pending row must not undo another row's dismissal",

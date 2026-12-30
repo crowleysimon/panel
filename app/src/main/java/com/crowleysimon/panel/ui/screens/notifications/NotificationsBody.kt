@@ -112,6 +112,7 @@ fun NotificationsBody(
         EmptyState(
             title = stringResource(R.string.notifications_empty),
             subtitle = stringResource(R.string.notifications_empty_hint),
+            icon = FamilyIcons.Bell,
             modifier = modifier.fillMaxSize(),
         )
         return

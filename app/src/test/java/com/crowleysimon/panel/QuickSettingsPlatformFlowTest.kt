@@ -422,8 +422,8 @@ class QuickSettingsPlatformFlowTest {
         leaveSetup()
         composeRule.pressHardwareKey(KeyEvent.KEYCODE_CALL)
         composeRule.awaitListFocus("row_${RowIds.BRIGHTNESS}")
-        // The first of the two section headers leads the first row.
-        composeRule.onNodeWithText(string(R.string.section_display).uppercase()).assertIsDisplayed()
+        // The first of the two section headers leads the first row (sentence case in v2).
+        composeRule.onNodeWithText(string(R.string.section_display)).assertIsDisplayed()
 
         // Walking all nine: each row is selected and scrolled into view as it is reached,
         // and its numbered label renders. A tenth row would be the tenth step.
@@ -431,8 +431,8 @@ class QuickSettingsPlatformFlowTest {
             composeRule.onNodeWithTag("row_$rowId").assertIsSelected()
             composeRule.onNodeWithText(NUMBERED_LABELS[index]).assertIsDisplayed()
             if (rowId == RowIds.PROFILE) {
-                // The sound section header leads the profile row.
-                composeRule.onNodeWithText(string(R.string.section_sound).uppercase())
+                // The sound section header leads the profile row (sentence case in v2).
+                composeRule.onNodeWithText(string(R.string.section_sound))
                     .assertIsDisplayed()
             }
             if (index < ORDER.lastIndex) {
@@ -474,7 +474,7 @@ class QuickSettingsPlatformFlowTest {
     fun externalBrightnessChangeResyncsTheSliderThumb() {
         openQuickSettingsAt(RowIds.BRIGHTNESS)
         composeRule.onNodeWithTag("slider_${RowIds.BRIGHTNESS}")
-            .assertRangeInfoEquals(ProgressBarRangeInfo(50f, 0f..100f))
+            .assertRangeInfoEquals(ProgressBarRangeInfo(0.5f, 0f..1f))
 
         // The production ContentObserver on SCREEN_BRIGHTNESS is the refresh trigger.
         val raw = brightnessToSetting(80)
@@ -489,7 +489,7 @@ class QuickSettingsPlatformFlowTest {
         val displayed = settingToBrightnessPercent(raw)
         composeRule.onNodeWithText("$displayed%").assertIsDisplayed()
         composeRule.onNodeWithTag("slider_${RowIds.BRIGHTNESS}")
-            .assertRangeInfoEquals(ProgressBarRangeInfo(displayed.toFloat(), 0f..100f))
+            .assertRangeInfoEquals(ProgressBarRangeInfo(displayed / 100f, 0f..1f))
     }
 
     @Test

@@ -240,6 +240,19 @@ class PanelActivity : AppCompatActivity() {
                     controller.handleKey(HardwareKey.Pound)
                     return true
                 }
+
+                KeyEvent.KEYCODE_0 -> {
+                    val pending = repository.pendingDismissals.value
+                    if (navigator.current == Screen.Panel &&
+                        panelViewModel.state.value.page == PanelPage.NOTIFICATIONS &&
+                        pending.isNotEmpty()
+                    ) {
+                        val key = repository.items.value.firstOrNull { it.key in pending }?.key
+                            ?: pending.first()
+                        repository.undoDismiss(key)
+                        return true
+                    }
+                }
             }
         }
         return super.onKeyDown(keyCode, event)

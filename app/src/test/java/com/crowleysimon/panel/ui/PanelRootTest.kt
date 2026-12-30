@@ -214,16 +214,12 @@ class PanelRootTest {
             }
         }
 
-        // Populated: a real row can be opened with OK and dismissed with ←.
-        composeRule.onNodeWithText("Open").assertIsDisplayed()
-        composeRule.onNodeWithText(keyOk).assertIsDisplayed()
+        // Populated: v2 omits self-evident OK Open; ← Dismiss sits in center slot.
         composeRule.onNodeWithText("Dismiss").assertIsDisplayed()
-        composeRule.onNodeWithTag("hint-OK").performClick()
-        assertEquals(listOf("a"), recorder.opened)
+        composeRule.onNodeWithTag("hint-OK").assertDoesNotExist()
 
-        // Empty: no row exists, so neither OK Open nor Dismiss is advertised.
+        // Empty: no row exists, so Dismiss is absent.
         composeRule.runOnIdle { notifications.value = emptyList() }
-        composeRule.onNodeWithText("Open").assertDoesNotExist()
         composeRule.onNodeWithText("Dismiss").assertDoesNotExist()
         composeRule.onNodeWithTag("hint-OK").assertDoesNotExist()
 
@@ -231,7 +227,6 @@ class PanelRootTest {
         composeRule.runOnIdle { accessGranted.value = false }
         composeRule.onNodeWithText("Grant").assertIsDisplayed()
         composeRule.onNodeWithText(keyOk).assertIsDisplayed()
-        composeRule.onNodeWithText("Open").assertDoesNotExist()
         composeRule.onNodeWithText("Dismiss").assertDoesNotExist()
         composeRule.onNodeWithTag("hint-OK").performClick()
         assertEquals(1, recorder.accessRequests)
@@ -247,10 +242,9 @@ class PanelRootTest {
     @Test
     fun undoHintUndoesThePendingNotification() {
         val recorder = root(pendingKeys = setOf("a"))
-        composeRule.onNodeWithText("→").performClick()
+        // v2 opt-in UndoStrip is rendered directly above SoftkeyBar.
+        composeRule.onNodeWithTag("undo-strip").performClick()
         assertEquals(listOf("a"), recorder.undone)
-        // A pending row cannot be opened or dismissed again: Undo replaces both.
-        composeRule.onNodeWithText("Open").assertDoesNotExist()
         composeRule.onNodeWithText("Dismiss").assertDoesNotExist()
     }
 
