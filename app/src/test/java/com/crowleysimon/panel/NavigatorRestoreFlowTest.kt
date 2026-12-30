@@ -1,17 +1,9 @@
 package com.crowleysimon.panel
 
-import android.content.Context
-import android.view.KeyEvent
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
-import androidx.test.core.app.ApplicationProvider
+import com.crowleysimon.panel.testing.robots.PanelActivityRobot
+import com.crowleysimon.panel.testing.robots.QuickSettingsRobot
+import com.crowleysimon.panel.testing.robots.SettingsRobot
 import com.crowleysimon.panel.key.KeyLearningState
-import com.crowleysimon.panel.panel.PanelActivity
-import com.crowleysimon.panel.settings.RowIds
-import com.crowleysimon.panel.testing.awaitListFocus
-import com.crowleysimon.panel.testing.pressHardwareKey
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -41,7 +33,10 @@ class NavigatorRestoreFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<PanelActivity>()
+    val panel = PanelActivityRobot()
+
+    private val settings = SettingsRobot(panel)
+    private val quickSettings = QuickSettingsRobot(panel)
 
     @Before
     fun setUp() {
@@ -54,40 +49,25 @@ class NavigatorRestoreFlowTest {
         KeyLearningState.stopLearning()
     }
 
-    private fun string(id: Int): String =
-        ApplicationProvider.getApplicationContext<Context>().getString(id)
-
-    /** The launcher entry lands on Setup; `#` pops to the root and pushes Settings. */
-    private fun openSettings() {
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitListFocus("row_${RowIds.THEME}")
-    }
-
     @Test
     fun pushedSettingsRestoresAfterRecreation() {
-        openSettings()
-        composeRule.onAllNodesWithText(THEME_ROW).onFirst().assertIsDisplayed()
+        settings.openSettings()
+        settings.assertThemeRowDisplayed()
 
-        composeRule.activityRule.scenario.recreate()
-        composeRule.waitForIdle()
+        panel.recreate()
+        panel.waitForIdle()
 
-        composeRule.onAllNodesWithText(THEME_ROW).onFirst().assertIsDisplayed()
+        settings.assertThemeRowDisplayed()
     }
 
     @Test
     fun flippedRootPageRestoresAfterRecreation() {
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_CALL)
-        composeRule.onAllNodesWithText(string(R.string.title_quick_settings)).onFirst()
-            .assertIsDisplayed()
+        panel.pressKey(android.view.KeyEvent.KEYCODE_CALL)
+        quickSettings.assertQuickSettingsTitleDisplayed()
 
-        composeRule.activityRule.scenario.recreate()
-        composeRule.waitForIdle()
+        panel.recreate()
+        panel.waitForIdle()
 
-        composeRule.onAllNodesWithText(string(R.string.title_quick_settings)).onFirst()
-            .assertIsDisplayed()
-    }
-
-    private companion object {
-        const val THEME_ROW = "1 Theme"
+        quickSettings.assertQuickSettingsTitleDisplayed()
     }
 }

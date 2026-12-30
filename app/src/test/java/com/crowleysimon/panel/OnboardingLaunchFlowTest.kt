@@ -3,23 +3,12 @@ package com.crowleysimon.panel
 import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.content.Context
-import android.content.Intent
 import android.provider.Settings
-import android.view.KeyEvent
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.junit4.v2.AndroidComposeTestRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
-import androidx.test.ext.junit.rules.ActivityScenarioRule
-import com.crowleysimon.panel.panel.PanelActivity
-import com.crowleysimon.panel.settings.RowIds
-import com.crowleysimon.panel.testing.awaitListFocus
-import com.crowleysimon.panel.testing.pressHardwareKey
+import com.crowleysimon.panel.testing.robots.NotificationsRobot
+import com.crowleysimon.panel.testing.robots.PanelActivityRobot
+import com.crowleysimon.panel.testing.robots.SettingsRobot
+import com.crowleysimon.panel.testing.robots.SetupRobot
 import com.crowleysimon.panel.testing.setAccessibilityGranted
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -45,13 +34,6 @@ import org.robolectric.annotation.Config
 @Config(application = HiltTestApplication::class, sdk = [34], qualifiers = "w360dp-h800dp")
 class OnboardingLaunchFlowTest {
 
-    private val launcherIntent = Intent(Intent.ACTION_MAIN)
-        .addCategory(Intent.CATEGORY_LAUNCHER)
-        .setClassName(
-            ApplicationProvider.getApplicationContext<Context>().packageName,
-            PanelActivity::class.java.name,
-        )
-
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
@@ -69,23 +51,14 @@ class OnboardingLaunchFlowTest {
         }
     }
 
-    private val scenarioRule = ActivityScenarioRule<PanelActivity>(launcherIntent)
-
     @get:Rule(order = 2)
-    val composeRule = AndroidComposeTestRule(scenarioRule) { rule ->
-        var activity: PanelActivity? = null
-        rule.scenario.onActivity { activity = it }
-        requireNotNull(activity) { "PanelActivity was not launched" }
-    }
+    val panel = PanelActivityRobot.withLauncherIntent()
+
+    private val setup = SetupRobot(panel)
+    private val notifications = NotificationsRobot(panel)
+    private val settings = SettingsRobot(panel)
 
     private fun context(): Context = ApplicationProvider.getApplicationContext()
-
-    private fun string(id: Int): String = context().getString(id)
-
-    private fun pressBack() {
-        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        composeRule.waitForIdle()
-    }
 
     private fun holdEveryGrant() {
         val ctx = context()
@@ -108,53 +81,41 @@ class OnboardingLaunchFlowTest {
     @Test
     fun launcherEntryWithAllGrantsHeldSkipsSetupAndLandsOnNotifications() {
         // Empty state is unique to granted Notifications and never appears on Setup.
-        composeRule.onNodeWithText(string(R.string.notifications_empty)).assertIsDisplayed()
-        composeRule.onAllNodesWithText(string(R.string.title_notifications)).onFirst()
-            .assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.title_setup)).assertDoesNotExist()
+        notifications.assertEmptyStateDisplayed()
+        notifications.assertNotificationsTitleDisplayed()
+        setup.assertSetupTitleAbsent()
     }
 
     @Test
     fun setupRemainsReachableFromSettingsShowsAllGrantsHeldAndBackUnwindsFullStack() {
-        composeRule.onNodeWithText(string(R.string.notifications_empty)).assertIsDisplayed()
+        notifications.assertEmptyStateDisplayed()
 
         // Push Settings via # and open Setup via digit 7 ("Open panel setup").
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitListFocus("row_${RowIds.THEME}")
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_7)
-        composeRule.awaitListFocus("setup_row_0")
+        setup.openSetupFromSettingsByShortcut()
 
         // Every grant row shows Granted and zero Pending badges remain.
-        composeRule.onAllNodesWithText(string(R.string.setup_granted)).assertCountEquals(4)
-        composeRule.onAllNodesWithText(string(R.string.setup_pending)).assertCountEquals(0)
-        composeRule.onNodeWithTag("setup_row_0").assertIsSelected()
+        setup.assertAllGrantsHeld()
+        setup.assertRowSelected(0)
 
         // Back unwinds Setup -> Settings -> Notifications.
-        pressBack()
-        composeRule.awaitListFocus("row_${RowIds.THEME}")
-        composeRule.onNodeWithText(string(R.string.title_setup)).assertDoesNotExist()
+        panel.pressBackDispatcher()
+        settings.awaitSettingsFocus()
+        setup.assertSetupTitleAbsent()
 
-        pressBack()
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText(string(R.string.notifications_empty))
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithText(string(R.string.notifications_empty)).assertIsDisplayed()
-        composeRule.onNodeWithText(THEME_ROW).assertDoesNotExist()
+        panel.pressBackDispatcher()
+        notifications.awaitEmptyState()
+        notifications.assertEmptyStateDisplayed()
+        settings.assertThemeRowAbsent()
     }
 
     @Test
     fun recreatingAfterLauncherSkipKeepsNotificationsAndDoesNotPushSetup() {
-        composeRule.onNodeWithText(string(R.string.notifications_empty)).assertIsDisplayed()
+        notifications.assertEmptyStateDisplayed()
 
-        composeRule.activityRule.scenario.recreate()
-        composeRule.waitForIdle()
+        panel.recreate()
+        panel.waitForIdle()
 
-        composeRule.onNodeWithText(string(R.string.notifications_empty)).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.title_setup)).assertDoesNotExist()
-    }
-
-    private companion object {
-        const val THEME_ROW = "1 Theme"
+        notifications.assertEmptyStateDisplayed()
+        setup.assertSetupTitleAbsent()
     }
 }
