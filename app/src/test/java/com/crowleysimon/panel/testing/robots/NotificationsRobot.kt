@@ -128,7 +128,7 @@ class NotificationsRobot(private val panel: PanelActivityRobot) {
 
     fun clickDismissHint() = panel.composeRule.onNodeWithText("←").performClick()
 
-    fun clickUndoHint() = panel.composeRule.onNodeWithText("→").performClick()
+    fun clickUndoHint() = panel.composeRule.onNodeWithTag("undo-strip").performClick()
 
     fun clickCallHint() =
         panel.composeRule.onNodeWithText(panel.string(R.string.key_call)).performClick()

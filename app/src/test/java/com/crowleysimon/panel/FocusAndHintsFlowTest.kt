@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.test.core.app.ApplicationProvider
@@ -189,7 +190,8 @@ class FocusAndHintsFlowTest {
         notifications.selectNext()
 
         notifications.assertNotificationSelected("b")
-        notifications.assertUndoHintLabelCount(0)
+        // v2 UndoStrip stays available for the pending dismissal via key 0.
+        panelActivity.composeRule.onNodeWithTag("undo-strip").assertIsDisplayed()
         notifications.undoFocused()
         assertEquals(
             "Right on a non-pending row must not undo another row's dismissal",
