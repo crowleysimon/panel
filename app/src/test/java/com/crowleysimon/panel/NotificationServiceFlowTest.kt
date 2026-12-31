@@ -105,6 +105,25 @@ class NotificationServiceFlowTest {
         TestNotifOps.useListener = false
     }
 
+    /** Resource preparation is intentionally off callback; pump the Robolectric looper too. */
+    private fun awaitPublication(predicate: () -> Boolean) {
+        val deadline = System.nanoTime() + PUBLICATION_TIMEOUT_NANOS
+        do {
+            composeRule.runOnUiThread {
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(10))
+            }
+            composeRule.waitForIdle()
+            if (predicate()) return
+            Thread.sleep(5)
+        } while (System.nanoTime() < deadline)
+        assertTrue(
+            "snapshot must match active notifications; " +
+                "active=${listener().activeNotifications.map { it.key }} " +
+                "published=${repository.items.value.map { it.key }}",
+            predicate(),
+        )
+    }
+
     private fun context(): Context = ApplicationProvider.getApplicationContext()
 
     /**
@@ -166,7 +185,15 @@ class NotificationServiceFlowTest {
         pkg: String = CHAT,
         smallIcon: Icon? = null,
     ): StatusBarNotification = addActive(title, body, flags, pkg, smallIcon)
-        .also { listener().onNotificationPosted(it) }
+        .also {
+            listener().onNotificationPosted(it)
+            awaitPublication {
+                val visible = listener().activeNotifications.count { notification ->
+                    notification.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0
+                }
+                repository.items.value.size == visible
+            }
+        }
 
     /** Waits out the undo window on the real main looper. */
     private fun expireUndoWindow() {
@@ -214,7 +241,7 @@ class NotificationServiceFlowTest {
 
         listener().onListenerConnected()
 
-        composeRule.waitUntil(5_000) { repository.items.value.isNotEmpty() }
+        awaitPublication { repository.items.value.isNotEmpty() }
         composeRule.onAllNodesWithText(ALPHA, substring = true).onFirst().assertIsDisplayed()
     }
 
@@ -227,7 +254,7 @@ class NotificationServiceFlowTest {
         post(ALPHA)
         post(BETA)
 
-        composeRule.waitUntil(5_000) { repository.items.value.size == 2 }
+        awaitPublication { repository.items.value.size == 2 }
         composeRule.onAllNodesWithText(ALPHA, substring = true).onFirst().assertIsDisplayed()
         composeRule.onAllNodesWithText(BETA, substring = true).onFirst().assertIsDisplayed()
     }
@@ -242,7 +269,7 @@ class NotificationServiceFlowTest {
         post(BETA)
         post(SUMMARY, flags = Notification.FLAG_GROUP_SUMMARY)
 
-        composeRule.waitUntil(5_000) { repository.items.value.size == 2 }
+        awaitPublication { repository.items.value.size == 2 }
         // The summary would be a second, duplicate row for the same notification.
         composeRule.onAllNodesWithText(SUMMARY).assertCountEquals(0)
         composeRule.onAllNodesWithText(ALPHA, substring = true).onFirst().assertIsDisplayed()
@@ -262,7 +289,7 @@ class NotificationServiceFlowTest {
             smallIcon = Icon.createWithResource(context(), android.R.drawable.ic_dialog_info),
         )
 
-        composeRule.waitUntil(5_000) { repository.items.value.isNotEmpty() }
+        awaitPublication { repository.items.value.isNotEmpty() }
         val item = repository.items.value.single()
         assertEquals(
             "the source-app line must name the posting app, not its package id",
@@ -270,8 +297,8 @@ class NotificationServiceFlowTest {
             item.appName,
         )
         assertNotNull(
-            "the row must carry the posting app's icon, not draw the app label's first letter",
-            item.icon,
+            "the prepared row must carry the bounded posting app icon",
+            item.bitmap,
         )
         composeRule.onAllNodesWithText("Calendar").onFirst().assertIsDisplayed()
     }
@@ -283,12 +310,13 @@ class NotificationServiceFlowTest {
         listener().onListenerConnected()
         val alpha = post(ALPHA)
         post(BETA)
-        composeRule.waitUntil(5_000) { repository.items.value.size == 2 }
+        awaitPublication { repository.items.value.size == 2 }
 
         // What the system does before it tells the service: the notification is
         // gone from the active list, then onNotificationRemoved arrives.
         listener().cancelNotification(alpha.key)
         listener().onNotificationRemoved(alpha)
+        awaitPublication { repository.items.value.size == 1 }
 
         assertEquals(1, repository.items.value.size)
         assertFalse(repository.items.value.any { it.key == alpha.key })
@@ -336,6 +364,7 @@ class NotificationServiceFlowTest {
 
         // refresh: the production ops re-reads the listener's list into the repository.
         notifOps.refresh()
+        awaitPublication { repository.items.value.any { it.key == held.key } }
         assertTrue(
             "refresh must re-read the listener's list",
             repository.items.value.any { it.key == held.key },
@@ -392,7 +421,8 @@ class NotificationServiceFlowTest {
         grantListenerAccess()
         listener().onListenerConnected()
         post(ONGOING, flags = Notification.FLAG_ONGOING_EVENT)
-        val key = repository.items.value.first().key
+        awaitPublication { repository.items.value.any { it.title == ONGOING } }
+        val key = repository.items.value.first { it.title == ONGOING }.key
         composeRule.awaitListFocus("notif_$key")
 
         composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
@@ -442,7 +472,7 @@ class NotificationServiceFlowTest {
         listener().onListenerConnected()
         post(ALPHA)
         post(BETA)
-        composeRule.waitUntil(5_000) { repository.items.value.size == 2 }
+        awaitPublication { repository.items.value.size == 2 }
 
         // The listener unbinds (service killed, access toggled off): the system
         // can no longer be read through it, so the live rows are unverifiable.
@@ -457,7 +487,7 @@ class NotificationServiceFlowTest {
         )
         composeRule.onAllNodesWithText(ALPHA, substring = true).assertCountEquals(0)
         composeRule.onAllNodesWithText(BETA, substring = true).assertCountEquals(0)
-        composeRule.onAllNodesWithText(string(R.string.notifications_empty)).assertCountEquals(1)
+        composeRule.onAllNodesWithText(string(R.string.notifications_unavailable)).assertCountEquals(1)
     }
 
     @Test
@@ -477,6 +507,7 @@ class NotificationServiceFlowTest {
     }
 
     private companion object {
+        const val PUBLICATION_TIMEOUT_NANOS = 30_000_000_000L
         const val CHAT = "com.example.chat"
         const val INTERCEPTOR_CLASS = "com.crowleysimon.panel.key.KeyInterceptor"
 

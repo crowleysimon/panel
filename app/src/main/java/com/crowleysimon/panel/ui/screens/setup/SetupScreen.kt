@@ -57,6 +57,7 @@ fun SetupScreen(
     val configuredKey by viewModel.configuredKeyCode.collectAsCompatState()
     val learningActive by viewModel.learning.collectAsCompatState()
     val learnedKey by viewModel.learnedKey.collectAsCompatState()
+    val saveError by viewModel.saveError.collectAsCompatState()
     var selectedIndex by rememberSaveable { mutableIntStateOf(0) }
 
     val state = SetupUiState(
@@ -64,6 +65,7 @@ fun SetupScreen(
         learningActive = learningActive,
         learnedKey = learnedKey,
         savedKey = configuredKey,
+        saveError = saveError,
     )
 
     // The capture session only makes sense while this screen is up: leaving it
@@ -87,6 +89,7 @@ fun SetupScreen(
             grants = grants,
             learningActive = learningActive,
             learnedKey = learnedKey,
+            saveError = saveError,
             savedKey = configuredKey,
             selectedIndex = selectedIndex,
             onSelectedIndexChange = { selectedIndex = it },
@@ -127,6 +130,7 @@ internal fun SetupContent(
     onSelectedIndexChange: (Int) -> Unit,
     onActivate: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    saveError: Int? = null,
 ) {
     val grantRows = listOf(
         Triple(0, R.string.setup_grant_notification, grants.notificationAccess),
@@ -198,6 +202,7 @@ internal fun SetupContent(
                         ButtonRow(
                             learningActive = learningActive,
                             learnedKey = learnedKey,
+                            saveError = saveError,
                             savedKey = savedKey,
                             accessibilityGranted = grants.accessibilityEnabled,
                         )
@@ -214,6 +219,7 @@ private fun ButtonRow(
     learningActive: Boolean,
     learnedKey: Int?,
     savedKey: Int,
+    saveError: Int?,
     accessibilityGranted: Boolean,
 ) {
     Column {
@@ -237,6 +243,13 @@ private fun ButtonRow(
                 text = stringResource(R.string.setup_key_fallback),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (saveError != null) {
+            Text(
+                text = stringResource(saveError),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
             )
         }
         if (!accessibilityGranted) {

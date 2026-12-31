@@ -1,25 +1,19 @@
 package com.crowleysimon.panel.notifications
 
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import javax.inject.Inject
-import javax.inject.Singleton
 
 interface NotifOps {
     fun cancel(key: String): Boolean
     fun snooze(key: String): Boolean
 
-    /**
-     * Re-reads the system's actual notification state into the repository.
-     * Android's cancel/snooze APIs are `void` and can silently no-op, so the
-     * repository schedules this after a successful dismissal to let reality
-     * correct the optimistic removal (spec §5.2: the row must not lie).
-     */
+    /** Re-reads the system's state because cancel/snooze can silently no-op. */
     fun refresh()
 }
 
-/** Delay before the post-dismiss truth check; long enough for a honored cancel to land. */
 const val DISMISS_VERIFY_DELAY_MS = 400L
 
 @Singleton
@@ -30,37 +24,72 @@ class NotificationRepository @Inject constructor(
     private val _items = MutableStateFlow<List<NotificationItem>>(emptyList())
     val items: StateFlow<List<NotificationItem>> = _items.asStateFlow()
 
-    private val coordinator =
-        DismissCoordinator(scheduler, ::performExpiredDismiss, MAX_PENDING_DISMISS_MS)
-    val pendingDismissals: StateFlow<Set<String>> = coordinator.pending
+    private val _snapshotAvailable = MutableStateFlow(true)
+    val snapshotAvailable: StateFlow<Boolean> = _snapshotAvailable.asStateFlow()
 
+    private val coordinator = DismissCoordinator(scheduler, ::performExpiredDismiss)
+    private val _pendingDismissals = MutableStateFlow<Set<String>>(emptySet())
+    val pendingDismissals: StateFlow<Set<String>> = _pendingDismissals.asStateFlow()
+
+    /** Publishes one authoritative snapshot while retaining genuinely removed undo rows. */
     fun replaceAll(raw: List<NotificationItem>) {
-        _items.value = raw.filter { shouldShow(it.flags) }
+        val active = raw.filter { shouldShow(it.flags) }
+        // A missing original stays visible for undo during its bounded timeout. A same-key
+        // replacement is not merged with the old instance and is never hidden by its undo state.
+        val originals = active.map { it.key }.toSet()
+        val removedPending = _items.value.filter { old ->
+            old.key !in originals && coordinator.instanceForKey(old.key)?.postTime == old.postTime
+        }
+        _items.value = active + removedPending
+        _snapshotAvailable.value = true
+        publishPending()
     }
 
-    fun dismiss(key: String) = coordinator.dismiss(key)
+    /** The system list is unavailable, not authoritatively empty. Never leave stale actionable rows. */
+    fun markSnapshotUnavailable() {
+        _snapshotAvailable.value = false
+        _items.value = emptyList()
+    }
 
-    fun undoDismiss(key: String) = coordinator.undo(key)
+    fun dismiss(key: String) {
+        val item = itemForKey(key) ?: return
+        coordinator.dismiss(NotificationInstance(key, item.postTime))
+        publishPending()
+    }
 
-    /**
-     * Resolves a notification by its stable key. Keys — never list indices — cross the
-     * render/activation boundary: the listener can rewrite the list in between (the
-     * deferred stale-index minor).
-     */
+    fun undoDismiss(key: String) {
+        coordinator.undo(key)
+        publishPending()
+    }
+
+    /** Keys, rather than render indices, cross the activation/dismissal boundary. */
     fun itemForKey(key: String): NotificationItem? = _items.value.find { it.key == key }
 
-    private fun performExpiredDismiss(key: String) {
-        val item = _items.value.find { it.key == key }
-        val succeeded = if (item != null && needsSnoozeFirst(item.flags)) {
+    private fun publishPending() {
+        _pendingDismissals.value = _items.value.mapNotNull { item ->
+            item.key.takeIf {
+                coordinator.instanceForKey(item.key)?.postTime == item.postTime
+            }
+        }.toSet()
+    }
+
+    private fun performExpiredDismiss(instance: NotificationInstance) {
+        val item = itemForKey(instance.key)
+            ?.takeIf { it.postTime == instance.postTime } ?: return
+        val key = instance.key
+        val succeeded = if (needsSnoozeFirst(item.flags)) {
             ops.snooze(key) || ops.cancel(key)
         } else {
             ops.cancel(key) || ops.snooze(key)
         }
         if (succeeded) {
-            _items.value = _items.value.filterNot { it.key == key }
+            _items.value = _items.value.filterNot {
+                it.key == key && it.postTime == instance.postTime
+            }
             // The system APIs are void and may silently no-op; verify against reality.
             scheduler.schedule(DISMISS_VERIFY_DELAY_MS, "verify-$key") { ops.refresh() }
         }
+        publishPending()
         // Both failed: the item stays (and pending is already cleared) — the row snaps back.
     }
 }

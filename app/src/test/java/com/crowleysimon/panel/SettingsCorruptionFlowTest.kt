@@ -1,21 +1,15 @@
 package com.crowleysimon.panel
 
 import android.content.Context
-import android.view.KeyEvent
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.panel.di.TestSettingsBinding
-import com.crowleysimon.panel.panel.PanelActivity
+import com.crowleysimon.panel.testing.robots.PanelActivityRobot
+import com.crowleysimon.panel.testing.robots.SettingsRobot
+import com.crowleysimon.panel.testing.robots.SetupRobot
 import com.crowleysimon.panel.settings.HintBarStyle
-import com.crowleysimon.panel.settings.RowIds
 import com.crowleysimon.panel.settings.SettingsStore
 import com.crowleysimon.panel.settings.ThemeMode
-import com.crowleysimon.panel.testing.awaitListFocus
-import com.crowleysimon.panel.testing.pressHardwareKey
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -77,7 +71,10 @@ class SettingsCorruptionFlowTest {
     }
 
     @get:Rule(order = 2)
-    val composeRule = createAndroidComposeRule<PanelActivity>()
+    val panelActivity = PanelActivityRobot()
+
+    private val setup = SetupRobot(panelActivity)
+    private val settings = SettingsRobot(panelActivity)
 
     @Inject
     lateinit var settingsStore: SettingsStore
@@ -94,7 +91,7 @@ class SettingsCorruptionFlowTest {
     @Test
     fun aCorruptSettingsFileLoadsDefaultsWithoutCrashingAndIsRepaired() {
         // The launch itself is pinned: the activity rendered from the corrupt file.
-        composeRule.onAllNodesWithText(string(R.string.title_setup)).onFirst().assertIsDisplayed()
+        setup.assertSetupTitleDisplayed()
 
         // Defaults load through the running activity's real store.
         assertEquals(ThemeMode.SYSTEM, runBlocking { settingsStore.themeMode.first() })
@@ -103,7 +100,7 @@ class SettingsCorruptionFlowTest {
         // The production handler replaces the corrupt bytes with defaults.
         val deadline = System.nanoTime() + 10_000_000_000L
         while (System.nanoTime() < deadline && corruptFile.readBytes().contentEquals(CORRUPT_BYTES)) {
-            composeRule.waitForIdle()
+            panelActivity.waitForIdle()
             Thread.sleep(10)
         }
         assertFalse(
@@ -112,10 +109,8 @@ class SettingsCorruptionFlowTest {
         )
 
         // ...and the repaired store is writable through the real screen.
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_BACK)
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitListFocus("row_${RowIds.THEME}")
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        settings.openSettingsFromSetup()
+        settings.cycleChoiceForward()
         awaitTheme(ThemeMode.LIGHT)
     }
 
@@ -131,7 +126,7 @@ class SettingsCorruptionFlowTest {
             seen = runBlocking { settingsStore.themeMode.first() }
             if (seen == expected) return
             Thread.sleep(25)
-            composeRule.waitForIdle()
+            panelActivity.waitForIdle()
         }
         assertEquals("the repaired store must be writable", expected, seen)
     }

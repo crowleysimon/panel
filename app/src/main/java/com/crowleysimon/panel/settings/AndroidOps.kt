@@ -4,7 +4,6 @@ import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.provider.Settings
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -76,63 +75,6 @@ class AndroidSystemSettingsOps @Inject constructor(@ApplicationContext private v
         } catch (e: SecurityException) {
             false                        // same fail-soft rule as brightness
         }
-    }
-}
-
-class AndroidTorchOps @Inject constructor(@ApplicationContext context: Context) : TorchOps {
-    private val cameraManager = context.getSystemService(CameraManager::class.java)
-
-    @Volatile private var available = false
-    @Volatile private var on = false
-    @Volatile private var preferredId: String? = null
-    private val unavailableIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
-    private var callback: CameraManager.TorchCallback? = null
-
-    override fun available(): Boolean = available
-
-    override fun enabled(): Boolean = on
-
-    override fun setEnabled(enabled: Boolean): Boolean = try {
-        val cameraId = cameraManager.cameraIdList.firstOrNull() ?: return false
-        cameraManager.setTorchMode(cameraId, enabled)
-        on = enabled
-        true
-    } catch (e: Exception) {
-        false                                   // no camera, or torch held elsewhere
-    }
-
-    override fun startObserving(onChanged: (Boolean) -> Unit) {
-        if (callback != null) return
-        // Fail-soft (spec §8): some shadows and GSI vendors have no camera service —
-        // degrade to "flashlight unavailable" instead of crashing onStart. The null
-        // callback lets the next onStart retry registration.
-        try {
-            preferredId = cameraManager.cameraIdList.firstOrNull()
-            val cb = object : CameraManager.TorchCallback() {
-                override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
-                    unavailableIds.remove(cameraId)
-                    available = preferredId != null && preferredId !in unavailableIds
-                    if (cameraId == preferredId) on = enabled
-                    onChanged(available)
-                }
-
-                override fun onTorchModeUnavailable(cameraId: String) {
-                    unavailableIds.add(cameraId)
-                    available = false
-                    onChanged(false)
-                }
-            }
-            callback = cb
-            cameraManager.registerTorchCallback(cb, null)
-        } catch (e: Exception) {
-            preferredId = null
-            available = false
-        }
-    }
-
-    override fun stopObserving() {
-        callback?.let(cameraManager::unregisterTorchCallback)
-        callback = null
     }
 }
 

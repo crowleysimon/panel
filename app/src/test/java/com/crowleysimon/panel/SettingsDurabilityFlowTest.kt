@@ -3,22 +3,19 @@ package com.crowleysimon.panel
 import android.content.Context
 import android.os.SystemClock
 import android.view.KeyEvent
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.panel.di.TestSettingsBinding
 import com.crowleysimon.panel.key.KeyInterceptor
 import com.crowleysimon.panel.key.KeyLearningState
-import com.crowleysimon.panel.panel.PanelActivity
+import com.crowleysimon.panel.testing.robots.PanelActivityRobot
+import com.crowleysimon.panel.testing.robots.SettingsRobot
+import com.crowleysimon.panel.testing.robots.SetupRobot
 import com.crowleysimon.panel.settings.HintBarStyle
 import com.crowleysimon.panel.settings.RowIds
 import com.crowleysimon.panel.settings.SettingsStore
 import com.crowleysimon.panel.settings.ThemeMode
 import com.crowleysimon.panel.settings.createSettingsDataStore
-import com.crowleysimon.panel.testing.awaitListFocus
-import com.crowleysimon.panel.testing.pressHardwareKey
 import com.crowleysimon.panel.testing.setAccessibilityGranted
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -82,7 +79,10 @@ class SettingsDurabilityFlowTest {
     }
 
     @get:Rule(order = 2)
-    val composeRule = createAndroidComposeRule<PanelActivity>()
+    val panelActivity = PanelActivityRobot()
+
+    private val setup = SetupRobot(panelActivity)
+    private val settings = SettingsRobot(panelActivity)
 
     @Inject
     lateinit var settingsStore: SettingsStore
@@ -111,42 +111,36 @@ class SettingsDurabilityFlowTest {
     @Test
     fun settingsWrittenThroughTheActivitySurviveInAFreshStoreOverTheSameFile() {
         // Theme -> DARK through the real Settings screen.
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_BACK)          // leave Setup
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitListFocus("row_${RowIds.THEME}")
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        settings.openSettingsFromSetup()                                  // leave Setup, open Settings
+        settings.cycleChoiceForward()
         awaitTheme(ThemeMode.LIGHT)
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        settings.cycleChoiceForward()
         awaitTheme(ThemeMode.DARK)
 
         // Hint bar -> OFF.
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.onNodeWithTag("row_${RowIds.HINT_STYLE}").assertExists()
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        settings.selectNextRow()
+        settings.assertRowExists(RowIds.HINT_STYLE)
+        settings.cycleChoiceForward()
         awaitHintStyle(HintBarStyle.COMPACT)
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        settings.cycleChoiceForward()
         awaitHintStyle(HintBarStyle.OFF)
 
         // Configured key through the real learning session, saved by the activity.
-        repeat(5) { composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN) }
-        composeRule.onNodeWithTag("row_${RowIds.PANEL_SETUP}").assertExists()
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.awaitListFocus("setup_row_0")
+        repeat(5) { settings.selectNextRow() }
+        settings.assertRowExists(RowIds.PANEL_SETUP)
+        settings.activateRow()
+        setup.awaitSetupFocus()
         setAccessibilityGranted(true)
-        composeRule.activityRule.scenario.onActivity { it.recreate() }
-        composeRule.waitForIdle()
-        composeRule.awaitListFocus("setup_row_0")
-        repeat(4) { composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN) }
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)     // start learning
+        panelActivity.recreate()
+        panelActivity.waitForIdle()
+        setup.awaitSetupFocus()
+        repeat(4) { settings.selectNextRow() }
+        settings.activateRow()     // start learning
         assertTrue(KeyLearningState.learning.value)
 
         pressOnInterceptor(newInterceptor(), KeyEvent.KEYCODE_MENU)
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText(
-                string(R.string.setup_key_found, "Menu"),
-            ).fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)     // save
+        setup.awaitKeyStatusDisplayed(string(R.string.setup_key_found, "Menu"))
+        settings.activateRow()     // save
         awaitStoredKey(KeyEvent.KEYCODE_MENU)
 
         // Process death: only the bytes on disk cross over.
@@ -173,13 +167,13 @@ class SettingsDurabilityFlowTest {
     /** `onKeyEvent` is protected; the framework is its only caller. */
     private fun pressOnInterceptor(interceptor: KeyInterceptor, keyCode: Int) {
         val now = SystemClock.uptimeMillis()
-        composeRule.runOnUiThread {
+        panelActivity.runOnUiThread {
             ON_KEY_EVENT.invoke(
                 interceptor,
                 KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0),
             )
         }
-        composeRule.waitForIdle()
+        panelActivity.waitForIdle()
     }
 
     /**
@@ -194,7 +188,7 @@ class SettingsDurabilityFlowTest {
             seen = runBlocking { read() }
             if (seen == expected) return
             Thread.sleep(25)
-            composeRule.waitForIdle()
+            panelActivity.waitForIdle()
         }
         assertEquals("$what must reach the real DataStore", expected, seen)
     }

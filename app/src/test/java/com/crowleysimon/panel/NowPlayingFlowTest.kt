@@ -4,15 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.provider.Settings
 import android.view.KeyEvent
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.panel.media.MediaSessionSource
@@ -22,11 +14,9 @@ import com.crowleysimon.panel.notifications.NotificationRepository
 import com.crowleysimon.panel.panel.PanelActivity
 import com.crowleysimon.panel.testing.FakeMediaSessionSource
 import com.crowleysimon.panel.testing.assertConsumed
-import com.crowleysimon.panel.testing.awaitListFocus
-import com.crowleysimon.panel.testing.dispatchKey
-import com.crowleysimon.panel.testing.holdHardwareKey
-import com.crowleysimon.panel.testing.nextAppStartedIntent
-import com.crowleysimon.panel.testing.pressHardwareKey
+import com.crowleysimon.panel.testing.robots.NotificationsRobot
+import com.crowleysimon.panel.testing.robots.PanelActivityRobot
+import com.crowleysimon.panel.testing.robots.SetupRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -57,7 +47,10 @@ class NowPlayingFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<PanelActivity>()
+    val panel = PanelActivityRobot()
+
+    private val setup = SetupRobot(panel)
+    private val notifications = NotificationsRobot(panel)
 
     @Inject
     lateinit var mediaSessionSource: MediaSessionSource
@@ -78,36 +71,10 @@ class NowPlayingFlowTest {
 
     private fun context(): Context = ApplicationProvider.getApplicationContext()
 
-    private fun string(id: Int): String = context().getString(id)
-
-    private fun pressBack() {
-        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        composeRule.waitForIdle()
-    }
-
     private fun leaveSetupAndGrantAccess() {
-        pressBack()
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText(string(R.string.notifications_no_access))
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        Settings.Secure.putString(
-            context().contentResolver,
-            "enabled_notification_listeners",
-            "${context().packageName}/$INTERCEPTOR_CLASS",
-        )
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        composeRule.waitForIdle()
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText(string(R.string.notifications_empty))
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-    }
-
-    private fun seed(vararg items: NotificationItem) {
-        repository.replaceAll(items.toList())
-        composeRule.waitForIdle()
+        setup.leaveSetup()
+        notifications.grantListenerAccess()
+        notifications.awaitEmptyState()
     }
 
     private fun item(
@@ -124,18 +91,17 @@ class NowPlayingFlowTest {
         contentIntent = contentIntent,
     )
 
+    private fun seed(vararg items: NotificationItem) {
+        repository.replaceAll(items.toList())
+        panel.waitForIdle()
+    }
+
     private fun intentFor(title: String): PendingIntent = PendingIntent.getActivity(
         context(),
         title.hashCode(),
         Intent("com.crowleysimon.panel.PROBE", Uri.parse("panel-probe://$title")),
         PendingIntent.FLAG_IMMUTABLE,
     )
-
-    private fun nextActivityIntent(): Intent? {
-        var started: Intent? = null
-        composeRule.runOnUiThread { started = nextAppStartedIntent() }
-        return started
-    }
 
     @Test
     fun activityLifecycleStartsRefreshesAndStopsMediaSessionSource() {
@@ -145,12 +111,12 @@ class NowPlayingFlowTest {
         assertTrue("onStart must start media session observation", startsBefore >= 1)
         assertTrue("onResume must refresh media session state", refreshesBefore >= 1)
 
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        composeRule.waitForIdle()
+        panel.moveTo(Lifecycle.State.CREATED)
+        panel.waitForIdle()
         assertTrue("onStop must stop media session observation", source.stopped > stopsBefore)
 
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        composeRule.waitForIdle()
+        panel.moveTo(Lifecycle.State.RESUMED)
+        panel.waitForIdle()
         assertTrue("re-entering onStart must start observation again", source.started > startsBefore)
         assertTrue("re-entering onResume must refresh again", source.refreshes > refreshesBefore)
     }
@@ -158,7 +124,7 @@ class NowPlayingFlowTest {
     @Test
     fun nowPlayingRowAppearsAboveEmptyStateAndRespondsToHardwareKeys() {
         leaveSetupAndGrantAccess()
-        composeRule.onNodeWithText(string(R.string.notifications_empty)).assertIsDisplayed()
+        notifications.assertEmptyStateDisplayed()
 
         source.emit(
             NowPlayingState(
@@ -168,27 +134,21 @@ class NowPlayingFlowTest {
                 packageName = PLAYER_PKG,
             ),
         )
-        composeRule.awaitListFocus("now_playing_row")
+        notifications.awaitNowPlayingFocus()
 
-        composeRule.onNodeWithText(string(R.string.notifications_empty)).assertDoesNotExist()
-        composeRule.onNodeWithText(string(R.string.now_playing_label)).assertIsDisplayed()
-        composeRule.onNodeWithText("1 $TRACK_TITLE").assertIsDisplayed()
-        composeRule.onNodeWithText(TRACK_SUBTITLE).assertIsDisplayed()
+        notifications.assertEmptyStateAbsent()
+        notifications.assertNowPlayingDetails(TRACK_TITLE, TRACK_SUBTITLE)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        notifications.confirmFocused()
         assertEquals(1, source.playPauseToggles)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        notifications.dismissFocused()
         assertEquals(1, source.skipBacks)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        notifications.undoFocused()
         assertEquals(1, source.skipForwards)
 
-        var starConsumed = false
-        composeRule.runOnUiThread {
-            starConsumed = composeRule.activity.dispatchKey(KeyEvent.KEYCODE_STAR)
-        }
-        composeRule.waitForIdle()
+        val starConsumed = panel.dispatchKey(KeyEvent.KEYCODE_STAR)
         assertConsumed(starConsumed, "Star key on focused Now Playing row")
         assertEquals(1, source.opens)
     }
@@ -204,9 +164,9 @@ class NowPlayingFlowTest {
                 packageName = PLAYER_PKG,
             ),
         )
-        composeRule.awaitListFocus("now_playing_row")
+        notifications.awaitNowPlayingFocus()
 
-        composeRule.holdHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER, repeats = 3)
+        notifications.holdConfirmFocused(repeats = 3)
 
         assertEquals(
             "a held centre press on Now Playing must toggle play/pause only once",
@@ -226,23 +186,35 @@ class NowPlayingFlowTest {
                 packageName = PLAYER_PKG,
             ),
         )
-        composeRule.awaitListFocus("now_playing_row")
+        notifications.awaitNowPlayingFocus()
         seed(item("a", ALPHA))
-        composeRule.onNodeWithTag("now_playing_row").assertIsSelected()
+        notifications.assertNowPlayingSelected()
 
-        // v2 3-zone SoftkeyBar shows Call Other page · * Open · # Settings on Now Playing.
-        composeRule.onNodeWithText(string(R.string.hint_open)).assertIsDisplayed()
+        // Playing state advertises Pause + Back + Forward + Open (*).
+        notifications.assertPlayingHintsDisplayed()
+
+        // Paused state switches the OK hint from Pause to Play.
+        source.emit(
+            NowPlayingState(
+                title = TRACK_TITLE,
+                subtitle = TRACK_SUBTITLE,
+                isPlaying = false,
+                packageName = PLAYER_PKG,
+            ),
+        )
+        notifications.awaitPlayHint()
+        notifications.assertPlayHintDisplayed()
 
         // Moving down to the notification row restores notification hints and clears the * override.
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.onNodeWithTag("notif_a").assertIsSelected()
-        composeRule.onNodeWithText(string(R.string.hint_open)).assertDoesNotExist()
-        composeRule.onNodeWithText(string(R.string.hint_dismiss)).assertIsDisplayed()
+        notifications.selectNext()
+        notifications.assertNotificationSelected("a")
+        notifications.assertPlayHintAbsent()
+        notifications.assertDismissHintDisplayed()
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_STAR)
+        panel.pressKey(KeyEvent.KEYCODE_STAR)
         assertEquals("Star must not open player when focused on a notification", 0, source.opens)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        notifications.dismissFocused()
         assertEquals(setOf("a"), repository.pendingDismissals.value)
         assertEquals("Left on a notification must dismiss, not skip back", 0, source.skipBacks)
     }
@@ -251,9 +223,9 @@ class NowPlayingFlowTest {
     fun nowPlayingArrivingAtTopKeepsFocusOnCurrentNotificationAndStoppingClampsToFirst() {
         leaveSetupAndGrantAccess()
         seed(item("a", ALPHA), item("b", BETA))
-        composeRule.awaitListFocus("notif_a")
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.onNodeWithTag("notif_b").assertIsSelected()
+        notifications.awaitNotificationFocus("a")
+        notifications.selectNext()
+        notifications.assertNotificationSelected("b")
 
         // Media starts playing while the user is focused on Beta; stable key tracking
         // must keep the focus ring on Beta instead of sliding onto Alpha.
@@ -265,24 +237,18 @@ class NowPlayingFlowTest {
                 packageName = PLAYER_PKG,
             ),
         )
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText(string(R.string.now_playing_label))
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag("now_playing_row").assertIsDisplayed()
-        composeRule.onNodeWithTag("notif_b").assertIsSelected()
+        notifications.awaitNowPlayingArrival()
+        notifications.assertNowPlayingDisplayed()
+        notifications.assertNotificationSelected("b")
 
         // Move up to Now Playing, then stop the session: selection clamps cleanly to Alpha.
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_UP)
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_UP)
-        composeRule.onNodeWithTag("now_playing_row").assertIsSelected()
+        notifications.selectPrevious()
+        notifications.selectPrevious()
+        notifications.assertNowPlayingSelected()
 
         source.emit(null)
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText(string(R.string.now_playing_label))
-                .fetchSemanticsNodes().isEmpty()
-        }
-        composeRule.onNodeWithTag("notif_a").assertIsSelected()
+        notifications.awaitNowPlayingRemoval()
+        notifications.assertNotificationSelected("a")
     }
 
     @Test
@@ -296,19 +262,19 @@ class NowPlayingFlowTest {
                 packageName = PLAYER_PKG,
             ),
         )
-        composeRule.awaitListFocus("now_playing_row")
+        notifications.awaitNowPlayingFocus()
         seed(item("a", ALPHA, contentIntent = intentFor(ALPHA)))
-        composeRule.onNodeWithTag("now_playing_row").assertIsSelected()
+        notifications.assertNowPlayingSelected()
 
         // Digit 2 selects and opens the first notification (shifted below Now Playing).
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_2)
-        composeRule.onNodeWithTag("notif_a").assertIsSelected()
-        assertEquals(Uri.parse("panel-probe://$ALPHA"), nextActivityIntent()?.data)
+        notifications.selectDigit(2)
+        notifications.assertNotificationSelected("a")
+        assertEquals(Uri.parse("panel-probe://$ALPHA"), panel.nextAppIntent()?.data)
         assertEquals(0, source.playPauseToggles)
 
         // Digit 1 selects Now Playing and toggles play/pause.
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_1)
-        composeRule.onNodeWithTag("now_playing_row").assertIsSelected()
+        notifications.selectDigit(1)
+        notifications.assertNowPlayingSelected()
         assertEquals(1, source.playPauseToggles)
     }
 
@@ -323,13 +289,13 @@ class NowPlayingFlowTest {
                 packageName = PLAYER_PKG,
             ),
         )
-        composeRule.awaitListFocus("now_playing_row")
+        notifications.awaitNowPlayingFocus()
 
-        composeRule.onNodeWithTag("now_playing_back").performClick()
-        composeRule.onNodeWithTag("now_playing_play_pause").performClick()
-        composeRule.onNodeWithTag("now_playing_forward").performClick()
-        composeRule.onNodeWithTag("now_playing_open").performClick()
-        composeRule.waitForIdle()
+        notifications.clickBackTransport()
+        notifications.clickPlayPauseTransport()
+        notifications.clickForwardTransport()
+        notifications.clickOpenPlayer()
+        panel.waitForIdle()
 
         assertEquals(1, source.skipBacks)
         assertEquals(1, source.playPauseToggles)
@@ -338,7 +304,6 @@ class NowPlayingFlowTest {
     }
 
     private companion object {
-        const val INTERCEPTOR_CLASS = "com.crowleysimon.panel.key.KeyInterceptor"
         const val APP_NAME = "ProbeApp"
         const val ALPHA = "Alpha"
         const val BETA = "Beta"

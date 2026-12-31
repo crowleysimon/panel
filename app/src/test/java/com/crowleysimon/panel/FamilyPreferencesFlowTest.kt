@@ -5,13 +5,6 @@ import android.database.ContentObserver
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.view.KeyEvent
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.family.ui.components.FamilyHintBarStyle
 import com.crowleysimon.family.ui.prefs.FamilyPreferences
@@ -22,8 +15,8 @@ import com.crowleysimon.panel.panel.PanelActivity
 import com.crowleysimon.panel.settings.FAMILY_PREFS_SNAPSHOT_NAME
 import com.crowleysimon.panel.settings.FamilyPreferencesProvider
 import com.crowleysimon.panel.settings.RowIds
-import com.crowleysimon.panel.testing.awaitListFocus
-import com.crowleysimon.panel.testing.pressHardwareKey
+import com.crowleysimon.panel.testing.robots.PanelActivityRobot
+import com.crowleysimon.panel.testing.robots.SettingsRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -40,7 +33,6 @@ import org.junit.runner.RunWith
 import org.junit.runners.model.Statement
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -76,7 +68,9 @@ class FamilyPreferencesFlowTest {
     }
 
     @get:Rule(order = 2)
-    val composeRule = createAndroidComposeRule<PanelActivity>()
+    val panelActivity = PanelActivityRobot()
+
+    private val settings = SettingsRobot(panelActivity)
 
     private val notifiedUris = CopyOnWriteArrayList<Uri>()
     private lateinit var observer: ContentObserver
@@ -106,11 +100,17 @@ class FamilyPreferencesFlowTest {
 
     private fun string(id: Int): String = context().getString(id)
 
-    private fun openSettings() {
-        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        composeRule.waitForIdle()
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitListFocus("row_${RowIds.THEME}")
+    private fun awaitObserverDelivery(predicate: () -> Boolean) {
+        val deadline = System.nanoTime() + TIMEOUT_NANOS
+        do {
+            panelActivity.pumpMainLooper()
+            if (predicate()) return
+            Thread.sleep(20)
+        } while (System.nanoTime() < deadline)
+        assertTrue(
+            "ContentObserver delivery must follow the published mirror; notifications=$notifiedUris",
+            predicate(),
+        )
     }
 
     private fun awaitFamilyPrefs(
@@ -120,8 +120,7 @@ class FamilyPreferencesFlowTest {
         val deadline = System.nanoTime() + TIMEOUT_NANOS
         var last: FamilyPreferences? = null
         while (System.nanoTime() < deadline) {
-            composeRule.runOnUiThread { shadowOf(Looper.getMainLooper()).idle() }
-            composeRule.waitForIdle()
+            panelActivity.pumpMainLooper()
             last = FamilyPreferencesClient.read(context())
             if (last != null && predicate(last)) return last
             Thread.sleep(20)
@@ -133,86 +132,83 @@ class FamilyPreferencesFlowTest {
 
     @Test
     fun cyclingThemeInSettingsUpdatesFamilyPreferencesProviderAndNotifiesObservers() {
-        openSettings()
+        settings.openSettingsViaBackDispatcher()
 
         val initial = FamilyPreferencesClient.read(context())
         assertEquals(FamilyThemeMode.SYSTEM, initial?.themeMode)
         assertEquals(FamilyHintBarStyle.DEFAULT, initial?.hintBarStyle)
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        settings.cycleChoiceForward()
         awaitFamilyPrefs("theme LIGHT") { it.themeMode == FamilyThemeMode.LIGHT }
+        awaitObserverDelivery { notifiedUris.contains(FamilyPreferencesContract.CONTENT_URI) }
         assertTrue(
             "provider must notify observers on ${FamilyPreferencesContract.CONTENT_URI}",
             notifiedUris.contains(FamilyPreferencesContract.CONTENT_URI),
         )
 
         val notificationsAfterLight = notifiedUris.size
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        settings.cycleChoiceForward()
         awaitFamilyPrefs("theme DARK") { it.themeMode == FamilyThemeMode.DARK }
+        awaitObserverDelivery { notifiedUris.size > notificationsAfterLight }
         assertTrue(
             "second theme change must fire another ContentObserver notification",
             notifiedUris.size > notificationsAfterLight,
         )
 
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        settings.cycleChoiceBackward()
         awaitFamilyPrefs("theme back to LIGHT") { it.themeMode == FamilyThemeMode.LIGHT }
     }
 
     @Test
     fun cyclingHintBarStyleInSettingsUpdatesProviderNotifiesObserversAndHidesHintBar() {
-        openSettings()
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.onNodeWithTag("row_${RowIds.HINT_STYLE}").assertIsSelected()
+        settings.openSettingsViaBackDispatcher()
+        settings.selectNextRow()
+        settings.assertRowSelected(RowIds.HINT_STYLE)
 
         // Default -> Compact.
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        settings.cycleChoiceForward()
         awaitFamilyPrefs("hint bar COMPACT") { it.hintBarStyle == FamilyHintBarStyle.COMPACT }
+        awaitObserverDelivery { notifiedUris.contains(FamilyPreferencesContract.CONTENT_URI) }
         assertTrue(notifiedUris.contains(FamilyPreferencesContract.CONTENT_URI))
 
         // Compact -> Off: the provider publishes OFF and the in-app HintBar hides.
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        settings.cycleChoiceForward()
         awaitFamilyPrefs("hint bar OFF") { it.hintBarStyle == FamilyHintBarStyle.OFF }
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText(string(R.string.common_close))
-                .fetchSemanticsNodes().isEmpty()
-        }
-        composeRule.onNodeWithText(string(R.string.common_close)).assertDoesNotExist()
+        settings.awaitHintLabelAbsent(R.string.common_close)
+        settings.assertHintLabelAbsent(R.string.common_close)
 
         // Off -> Default: wraps around and restores the HintBar.
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        settings.cycleChoiceForward()
         awaitFamilyPrefs("hint bar DEFAULT") { it.hintBarStyle == FamilyHintBarStyle.DEFAULT }
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText(string(R.string.common_close))
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithText(string(R.string.common_close)).assertIsDisplayed()
+        settings.awaitHintLabelDisplayed(R.string.common_close)
+        settings.assertHintLabelDisplayed(R.string.common_close)
     }
 
     @Test
     fun familyPreferencesRemainConsistentInProviderAcrossActivityRecreation() {
-        openSettings()
+        settings.openSettingsViaBackDispatcher()
 
         // Theme -> DARK (two Rights from SYSTEM).
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        settings.cycleChoiceForward()
         awaitFamilyPrefs("theme LIGHT") { it.themeMode == FamilyThemeMode.LIGHT }
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        settings.cycleChoiceForward()
         awaitFamilyPrefs("theme DARK") { it.themeMode == FamilyThemeMode.DARK }
 
         // Hint bar -> COMPACT (one Down, one Right).
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.onNodeWithTag("row_${RowIds.HINT_STYLE}").assertIsSelected()
-        composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        settings.selectNextRow()
+        settings.assertRowSelected(RowIds.HINT_STYLE)
+        settings.cycleChoiceForward()
         awaitFamilyPrefs("hint bar COMPACT") { it.hintBarStyle == FamilyHintBarStyle.COMPACT }
 
         // Recreate the activity and confirm both the UI and ContentProvider stay in sync.
-        composeRule.activityRule.scenario.recreate()
-        composeRule.awaitListFocus("row_${RowIds.THEME}")
+        panelActivity.recreate()
+        settings.awaitSettingsFocus()
 
         val afterRecreate = FamilyPreferencesClient.read(context())
         assertEquals(FamilyThemeMode.DARK, afterRecreate?.themeMode)
         assertEquals(FamilyHintBarStyle.COMPACT, afterRecreate?.hintBarStyle)
-        composeRule.onNodeWithText(string(R.string.theme_dark)).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.hint_style_compact)).assertIsDisplayed()
+        settings.assertThemeValueDisplayed(R.string.theme_dark)
+        settings.assertHintBarStyleValueDisplayed(R.string.hint_style_compact)
     }
 
     private companion object {
