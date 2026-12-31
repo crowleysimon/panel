@@ -136,7 +136,7 @@ class QuickSettingsRobot(private val panel: PanelActivityRobot) {
 
     fun assertBrightnessSliderValue(percent: Float) {
         panel.composeRule.onNodeWithTag("slider_${RowIds.BRIGHTNESS}")
-            .assertRangeInfoEquals(ProgressBarRangeInfo(percent, 0f..100f))
+            .assertRangeInfoEquals(ProgressBarRangeInfo(percent / 100f, 0f..1f))
     }
 
     fun assertVolumeLevelDisplayed(value: Int, max: Int) {
@@ -148,7 +148,7 @@ class QuickSettingsRobot(private val panel: PanelActivityRobot) {
     }
 
     fun assertExactlyNineNumberedRowsAndTwoSectionHeaders() {
-        panel.composeRule.onNodeWithText(panel.string(R.string.section_display).uppercase())
+        panel.composeRule.onNodeWithText(panel.string(R.string.section_display))
             .assertIsDisplayed()
 
         ORDER.forEachIndexed { index, rowId ->
@@ -156,7 +156,7 @@ class QuickSettingsRobot(private val panel: PanelActivityRobot) {
             val label = "${index + 1} ${panel.string(LABEL_RES_IDS[index])}"
             panel.composeRule.onNodeWithText(label).assertIsDisplayed()
             if (rowId == RowIds.PROFILE) {
-                panel.composeRule.onNodeWithText(panel.string(R.string.section_sound).uppercase())
+                panel.composeRule.onNodeWithText(panel.string(R.string.section_sound))
                     .assertIsDisplayed()
             }
             if (index < ORDER.lastIndex) {

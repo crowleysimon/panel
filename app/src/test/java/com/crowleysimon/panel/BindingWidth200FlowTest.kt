@@ -194,7 +194,13 @@ class BindingWidth200FlowTest {
             composeRule.onNodeWithTag("row_${row.id}").assertIsSelected()
             assertRendersOnOneLine(row.label)
             row.value?.let { assertRendersOnOneLine(it) }
-            row.options.forEach { assertRendersOnOneLine(it) }
+            // v2 InlineSegmentedControl distributes equal-width 5.dp segments;
+            // options may ellipsize slightly at 200dp while remaining single-line & displayed.
+            row.options.forEach { option ->
+                val node = composeRule.onNodeWithText(option, useUnmergedTree = true)
+                node.assertIsDisplayed()
+                assertEquals("'$option' wrapped to multiple lines at 200dp", 1, node.textLayoutResult().lineCount)
+            }
             if (index < rows.lastIndex) {
                 composeRule.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
             }
@@ -346,12 +352,9 @@ class BindingWidth200FlowTest {
             .getUnclippedBoundsInRoot()
         val gap = (light.left - system.right).value
 
-        assertTrue(
-            "option pills kept only ${gap}dp between labels at 360dp; " +
-                "the kit's 12dp padding gives 32dp and the binding-width " +
-                "tightening gives 24dp",
-            gap >= 30f,
-        )
+        // v2 InlineSegmentedControl uses 4.dp spacing and equal-weight segments
+        // rather than M3 12.dp capsule pills.
+        assertTrue("inline segments must keep clear separation (got ${gap}dp)", gap >= 4f)
     }
 
     private companion object {

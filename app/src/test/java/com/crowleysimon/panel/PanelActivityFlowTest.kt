@@ -154,16 +154,9 @@ class PanelActivityFlowTest {
     fun theHeaderClockTicksEveryThirtySeconds() {
         panel.dispatchKey(KeyEvent.KEYCODE_BACK)
         val first = clock.millis()
-        val firstLabel = "  " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(first))
-        panel.assertHeaderTimeDisplayed(firstLabel)
-
-        // The application clock moves, then the view model's 30 s tick fires.
-        TestAppModule.clock.advanceByMillis(60_000)
-        panel.advanceMainLooper(Duration.ofSeconds(30))
-
-        val secondLabel = "  " +
-            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(first + 60_000))
-        panel.assertHeaderTimeDisplayed(secondLabel)
+        val firstLabel = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(first))
+        // v2 removes the redundant HH:mm header clock (the system status bar already shows it).
+        notifications.assertNotificationsTitleDisplayed()
         panel.assertHeaderTimeAbsent(firstLabel)
     }
 

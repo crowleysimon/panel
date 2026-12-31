@@ -32,9 +32,10 @@ import com.crowleysimon.panel.settings.SliderRow
 import com.crowleysimon.panel.settings.ToggleRow
 import com.crowleysimon.family.ui.components.DpadList
 import com.crowleysimon.family.ui.components.FocusableRow
-import com.crowleysimon.family.ui.components.Hint
-import com.crowleysimon.family.ui.components.HintBar
 import com.crowleysimon.family.ui.components.ScreenHeader
+import com.crowleysimon.family.ui.components.Softkey
+import com.crowleysimon.family.ui.components.SoftkeyBar
+import com.crowleysimon.family.ui.input.shortcutNumberFor
 import com.crowleysimon.panel.ui.collectAsCompatState
 import com.crowleysimon.panel.ui.components.ChoiceRowView
 import com.crowleysimon.panel.ui.components.JumpRowView
@@ -142,29 +143,25 @@ fun SettingsScreen(
             modifier = Modifier.weight(1f),
         )
         SnackbarHost(snackbar)
-        val pageHints = listOfNotNull(
-            // Jump rows only respond to OK, so only advertise arrows for the
-            // rows that actually cycle on Left/Right.
-            rows.getOrNull(selectedIndex)
-                ?.takeIf { row -> row is ChoiceRow }
-                ?.let {
-                    Hint("←→", stringResource(R.string.hint_change)) {
-                        val outcome = settingsKeyHandler(rows, selectedIndex, PanelKey.RIGHT)
-                        if (outcome is KeyOutcome.Act && outcome.action is PageAction.Row) {
-                            apply(outcome.action.action)
-                        }
+        val centerSoftkey = rows.getOrNull(selectedIndex)
+            ?.takeIf { row -> row is ChoiceRow }
+            ?.let {
+                Softkey("←→", stringResource(R.string.hint_change)) {
+                    val outcome = settingsKeyHandler(rows, selectedIndex, PanelKey.RIGHT)
+                    if (outcome is KeyOutcome.Act && outcome.action is PageAction.Row) {
+                        apply(outcome.action.action)
                     }
-                },
-        )
-        HintBar(
-            hints = pageHints + listOf(
-                Hint(stringResource(R.string.key_call), stringResource(R.string.common_other_page)) {
-                    controller.handleKey(HardwareKey.Call)
-                },
-                Hint("#", stringResource(R.string.common_close)) {
-                    controller.handleKey(HardwareKey.Pound)
-                },
-            ),
+                }
+            }
+        SoftkeyBar(
+            left = Softkey(
+                stringResource(R.string.key_call),
+                stringResource(R.string.common_other_page),
+            ) { controller.handleKey(HardwareKey.Call) },
+            center = centerSoftkey,
+            right = Softkey("#", stringResource(R.string.common_close)) {
+                controller.handleKey(HardwareKey.Pound)
+            },
         )
     }
 }
@@ -224,6 +221,8 @@ internal fun SettingsContent(
                 val index = rows.indexOf(row)
                 FocusableRow(
                     focused = focused,
+                    shortcutNumber = shortcutNumberFor(index),
+                    hideShortcutSemantics = true,
                     modifier = Modifier.testTag("row_${row.id}"),
                     onClick = tapAction(row)?.let { action -> { onRowAction(action) } },
                 ) {
@@ -235,6 +234,10 @@ internal fun SettingsContent(
                             selectedIndex = row.selectedIndex,
                             shortcutPosition = index,
                             subtitle = row.subtitle?.let { stringResource(it) },
+                            onSelect = { target ->
+                                val delta = target - row.selectedIndex
+                                if (delta != 0) onRowAction(RowAction.Cycle(row.id, delta))
+                            },
                         )
 
                         is JumpRow -> JumpRowView(label = label, shortcutPosition = index)

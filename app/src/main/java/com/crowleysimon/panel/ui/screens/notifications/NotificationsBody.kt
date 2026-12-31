@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -121,6 +122,7 @@ fun NotificationsBody(
         EmptyState(
             title = stringResource(R.string.notifications_empty),
             subtitle = stringResource(R.string.notifications_empty_hint),
+            icon = FamilyIcons.Bell,
             modifier = modifier.fillMaxSize(),
         )
         return
@@ -517,7 +519,12 @@ private fun NotificationIcon(item: NotificationItem) {
     ) {
         val bitmap = remember(item.bitmap) { item.bitmap?.asImageBitmap() }
         if (bitmap != null) {
-            Image(bitmap = bitmap, contentDescription = null)
+            Image(
+                bitmap = bitmap,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onPrimaryContainer),
+            )
         } else {
             Text(
                 text = fallback,

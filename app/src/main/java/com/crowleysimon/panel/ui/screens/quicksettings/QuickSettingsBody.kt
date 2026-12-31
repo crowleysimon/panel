@@ -12,8 +12,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.crowleysimon.family.ui.components.DpadList
 import com.crowleysimon.family.ui.components.FocusableRow
-import com.crowleysimon.family.ui.components.ListPosition
 import com.crowleysimon.family.ui.components.SectionHeader
+import com.crowleysimon.family.ui.input.shortcutNumberFor
 import com.crowleysimon.panel.panel.KeyOutcome
 import com.crowleysimon.panel.panel.PageAction
 import com.crowleysimon.panel.panel.PanelKey
@@ -33,11 +33,10 @@ import com.crowleysimon.panel.ui.components.ListOverflowMarker
 import com.crowleysimon.panel.ui.components.SliderRowView
 import com.crowleysimon.panel.ui.components.ToggleRowView
 
-/** A row plus its section header (if first in section) and segmented card position. */
+/** A row plus its section header (if first in section). */
 private data class SectionedRow(
     val row: RowState,
     @param:StringRes val sectionTitle: Int?,
-    val position: ListPosition,
 )
 
 @Composable
@@ -51,15 +50,8 @@ fun QuickSettingsBody(
     val rows = remember(sections) { sections.flatMap { it.rows } }
     val sectioned = remember(sections) {
         sections.flatMap { section ->
-            val last = section.rows.lastIndex
             section.rows.mapIndexed { rowIndex, row ->
-                val position = when {
-                    last == 0 -> ListPosition.Single
-                    rowIndex == 0 -> ListPosition.First
-                    rowIndex == last -> ListPosition.Last
-                    else -> ListPosition.Middle
-                }
-                SectionedRow(row, if (rowIndex == 0) section.title else null, position)
+                SectionedRow(row, if (rowIndex == 0) section.title else null)
             }
         }
     }
@@ -74,7 +66,7 @@ fun QuickSettingsBody(
         is ToggleRow -> RowAction.Toggle(row.id)
         is JumpRow -> RowAction.Activate(row.id)
         is ChoiceRow -> RowAction.Cycle(row.id, 1)
-        is SliderRow -> null                       // sliders react to drag, not tap
+        is SliderRow -> null
     }
 
     val listState = rememberLazyListState()
@@ -84,9 +76,6 @@ fun QuickSettingsBody(
             keyOf = { it.row.id },
             selectedIndex = selectedIndex,
             onSelectedIndexChange = onSelectedIndexChange,
-            // Act on the CONFIRMED item's own index: a number-key press updates the
-            // selection and confirms in one dispatch, before any recomposition could
-            // move the `selectedIndex` parameter (numberKeySelectsAndActivatesThatRow).
             onConfirm = { item ->
                 routeRowAction(settingsKeyHandler(rows, sectioned.indexOf(item), PanelKey.CENTER))
             },
@@ -106,7 +95,8 @@ fun QuickSettingsBody(
                     }
                     FocusableRow(
                         focused = focused,
-                        position = item.position,
+                        shortcutNumber = shortcutNumberFor(index),
+                        hideShortcutSemantics = true,
                         modifier = Modifier.testTag("row_${item.row.id}"),
                         onClick = tapAction(item.row)?.let { action -> { onRowAction(action) } },
                     ) {
@@ -145,6 +135,10 @@ fun QuickSettingsBody(
                                 options = row.options.map { stringResource(it) },
                                 selectedIndex = row.selectedIndex,
                                 shortcutPosition = index,
+                                onSelect = { target ->
+                                    val delta = target - row.selectedIndex
+                                    if (delta != 0) onRowAction(RowAction.Cycle(row.id, delta))
+                                },
                             )
 
                             is JumpRow -> JumpRowView(

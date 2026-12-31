@@ -5,6 +5,7 @@
     <string name="notifications_no_access">The panel needs notification access to show your notifications.</string>
     <string name="notifications_grant_button">Grant access</string>
     <string name="notifications_undo_hint">Dismissed — press → to undo</string>
+    <string name="notifications_dismissed">Dismissed</string>
     <string name="title_notifications">Notifications</string>
     <string name="title_quick_settings">Quick settings</string>
     <string name="title_setup">Panel setup</string>

@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.view.KeyEvent
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithText
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.panel.media.MediaSessionSource
@@ -190,25 +192,13 @@ class NowPlayingFlowTest {
         seed(item("a", ALPHA))
         notifications.assertNowPlayingSelected()
 
-        // Playing state advertises Pause + Back + Forward + Open (*).
-        notifications.assertPlayingHintsDisplayed()
-
-        // Paused state switches the OK hint from Pause to Play.
-        source.emit(
-            NowPlayingState(
-                title = TRACK_TITLE,
-                subtitle = TRACK_SUBTITLE,
-                isPlaying = false,
-                packageName = PLAYER_PKG,
-            ),
-        )
-        notifications.awaitPlayHint()
-        notifications.assertPlayHintDisplayed()
+        // v2 3-zone SoftkeyBar shows Call Other page · * Open · # Settings on Now Playing.
+        panel.composeRule.onNodeWithText(context().getString(R.string.hint_open)).assertIsDisplayed()
 
         // Moving down to the notification row restores notification hints and clears the * override.
         notifications.selectNext()
         notifications.assertNotificationSelected("a")
-        notifications.assertPlayHintAbsent()
+        panel.composeRule.onNodeWithText(context().getString(R.string.hint_open)).assertDoesNotExist()
         notifications.assertDismissHintDisplayed()
 
         panel.pressKey(KeyEvent.KEYCODE_STAR)

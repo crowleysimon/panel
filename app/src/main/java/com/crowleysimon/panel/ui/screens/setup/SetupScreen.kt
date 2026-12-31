@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,9 +29,9 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.crowleysimon.family.ui.components.DpadList
 import com.crowleysimon.family.ui.components.FocusableRow
-import com.crowleysimon.family.ui.components.Hint
-import com.crowleysimon.family.ui.components.HintBar
 import com.crowleysimon.family.ui.components.ScreenHeader
+import com.crowleysimon.family.ui.components.Softkey
+import com.crowleysimon.family.ui.components.SoftkeyBar
 import com.crowleysimon.family.ui.input.numberedSemantics
 import com.crowleysimon.family.ui.input.shortcutNumberFor
 import com.crowleysimon.panel.R
@@ -68,29 +68,6 @@ fun SetupScreen(
         saveError = saveError,
     )
 
-    // Call/# are gated off while learning, so advertising them would leave two
-    // inert hints. The live control is OK on the button row: stop while waiting,
-    // save once a key is captured.
-    val hints = if (learningActive) {
-        listOf(
-            Hint(
-                stringResource(R.string.key_ok),
-                stringResource(if (learnedKey == null) R.string.hint_stop else R.string.hint_save),
-            ) {
-                onSetupOutcome(setupActivate(state, 4))
-            },
-        )
-    } else {
-        listOf(
-            Hint(stringResource(R.string.key_call), stringResource(R.string.common_other_page)) {
-                controller.handleKey(HardwareKey.Call)
-            },
-            Hint("#", stringResource(R.string.common_settings)) {
-                controller.handleKey(HardwareKey.Pound)
-            },
-        )
-    }
-
     // The capture session only makes sense while this screen is up: leaving it
     // (Back, an interruption dropping the stack) ends learning, or the gate in
     // AppController keeps swallowing Call/# with no route back here to stop it.
@@ -119,7 +96,26 @@ fun SetupScreen(
             onActivate = { index -> onSetupOutcome(setupActivate(state, index)) },
             modifier = Modifier.weight(1f),
         )
-        HintBar(hints = hints)
+        if (learningActive) {
+            SoftkeyBar(
+                center = Softkey(
+                    stringResource(R.string.key_ok),
+                    stringResource(if (learnedKey == null) R.string.hint_stop else R.string.hint_save),
+                ) {
+                    onSetupOutcome(setupActivate(state, 4))
+                },
+            )
+        } else {
+            SoftkeyBar(
+                left = Softkey(
+                    stringResource(R.string.key_call),
+                    stringResource(R.string.common_other_page),
+                ) { controller.handleKey(HardwareKey.Call) },
+                right = Softkey("#", stringResource(R.string.common_settings)) {
+                    controller.handleKey(HardwareKey.Pound)
+                },
+            )
+        }
     }
 }
 
@@ -179,7 +175,7 @@ internal fun SetupContent(
                             Spacer(Modifier.width(8.dp))
                             Box(
                                 modifier = Modifier
-                                    .clip(CircleShape)
+                                    .clip(RoundedCornerShape(5.dp))
                                     .background(
                                         if (granted) {
                                             MaterialTheme.colorScheme.primaryContainer
